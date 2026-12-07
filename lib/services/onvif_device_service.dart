@@ -218,7 +218,7 @@ class OnvifDeviceService {
     }
     final body = '<tds:InterfaceToken>${_xml(device.networkInterfaceToken)}</tds:InterfaceToken>'
         '<tds:NetworkInterface><tt:IPv4><tt:Enabled>true</tt:Enabled>'
-        '<tt:Config><tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP></tt:Config>'
+        '<tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP>'
         '</tt:IPv4></tds:NetworkInterface>';
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
