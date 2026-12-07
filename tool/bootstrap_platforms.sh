@@ -327,8 +327,20 @@ if app_delegate.exists():
               _ = withUnsafePointer(to: &maskValue) {
                 inet_ntop(AF_INET, $0, &maskBuffer, socklen_t(INET_ADDRSTRLEN))
               }
-              let prefix = maskBuffer.filter { $0 == 49 }.count
-              if !addressText.isEmpty && prefix > 0 && prefix <= 32 {
+              let maskHostOrder = UInt32(bigEndian: mask.s_addr)
+              var prefix = 0
+              var zeroSeen = false
+              var contiguous = true
+              for bit in stride(from: 31, through: 0, by: -1) {
+                let isSet = (maskHostOrder & (UInt32(1) << bit)) != 0
+                if isSet {
+                  if zeroSeen { contiguous = false; break }
+                  prefix += 1
+                } else {
+                  zeroSeen = true
+                }
+              }
+              if !addressText.isEmpty && contiguous && prefix > 0 && prefix <= 32 {
                 ipv4Addresses.append(["address": addressText, "prefixLength": prefix])
               }
             }
