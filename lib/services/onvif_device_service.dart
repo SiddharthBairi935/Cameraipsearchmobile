@@ -319,8 +319,10 @@ class OnvifDeviceService {
         .where((e) => e.name.local == 'DNSFromDHCP')
         .map((e) => _text(e, 'IPv4Address')).where((v) => v.isNotEmpty).toList();
     final actual = fromDhcp ? dhcp : manual;
-    final verified = (dhcpState == 'true' || dhcpState == '1') == fromDhcp &&
-        (fromDhcp || normalized.every(actual.contains));
+    final modeVerified = (dhcpState == 'true' || dhcpState == '1')
+        ? fromDhcp
+        : (dhcpState == 'false' || dhcpState == '0') ? !fromDhcp : false;
+    final verified = modeVerified && (fromDhcp || normalized.every(actual.contains));
     if (!verified) throw const OnvifException('Camera accepted the DNS request, but read-back verification did not match. Inventory was not changed.');
     final updated = device.copyWith(
       ipv4DnsServer: actual.isEmpty ? '' : actual.first,
