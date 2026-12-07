@@ -228,13 +228,19 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void _changed() {
     if (mounted) setState(() {});
     if (loading) return;
-    final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
-    if (snapshot != _lastInventorySnapshot) {
+    // Coalesce bursts of discovery observations into one inventory snapshot.
+    // InventoryStore then upserts only changed records inside a serialized
+    // transaction rather than rewriting the whole database for every packet.
+    _inventorySaveTimer?.cancel();
+    _inventorySaveTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || loading) return;
+      final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
+      if (snapshot == _lastInventorySnapshot) return;
       _lastInventorySnapshot = snapshot;
       unawaited(store.save(discovery.devices).catchError((Object error) {
         unawaited(diagnostics.log('error', 'Inventory persistence failed: $error'));
       }));
-    }
+    });
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -246,7 +252,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); unawaited(store.close()); search.dispose(); super.dispose(); }
+  void dispose() { _inventorySaveTimer?.cancel(); WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); unawaited(store.close()); search.dispose(); super.dispose(); }
   NetworkInterface? get activeInterface {
     for (final item in interfaces) {
       if (item.name == interfaceName) return item;
