@@ -333,36 +333,53 @@ class OnvifDeviceService {
 
     final newUri = uri.replace(host: address.trim());
     final verifyDevice = device.copyWith(ipAddress: address.trim(), deviceServiceUrl: newUri.toString());
-    final verify = await _post(verifyDevice, 'GetNetworkInterfaces');
-    final verified = _verifyInterfaceAddress(verify, device.networkInterfaceToken, address.trim());
-    if (!verified) {
-      throw const OnvifException('The camera accepted the request, but the new interface address could not be verified. Inventory was not updated.');
+
+    // Re-read the complete interface profile at the new address. A matching
+    // Address node alone is insufficient: prefix length and DHCP state must
+    // also match before the app reports a successful static configuration.
+    var readBack = await _refreshNetworkInterfaces(verifyDevice);
+    final addressVerified = readBack.ipv4ConfigurationKnown &&
+        readBack.ipv4Address == address.trim() &&
+        readBack.ipv4SubnetMask == subnetMask.trim() &&
+        readBack.ipv4DhcpEnabled == false &&
+        readBack.networkInterfaceToken == device.networkInterfaceToken;
+    if (!addressVerified) {
+      throw const OnvifException('The camera accepted the request, but address, subnet mask, DHCP state or interface identity did not match on read-back. Inventory was not updated.');
     }
 
-    var gatewayApplied = gateway.trim().isEmpty;
+    var gatewayVerified = gateway.trim().isEmpty;
     if (gateway.trim().isNotEmpty) {
       try {
         final gatewayResponse = await _post(verifyDevice, 'SetNetworkDefaultGateway',
             body: '<tds:IPv4Address>${_xml(gateway.trim())}</tds:IPv4Address>');
-        gatewayApplied = _firstElement(gatewayResponse, 'SetNetworkDefaultGatewayResponse') != null;
+        if (_firstElement(gatewayResponse, 'SetNetworkDefaultGatewayResponse') != null) {
+          readBack = await _refreshNetworkInterfaces(verifyDevice);
+          gatewayVerified = readBack.ipv4ConfigurationKnown &&
+              readBack.ipv4Address == address.trim() &&
+              readBack.ipv4SubnetMask == subnetMask.trim() &&
+              readBack.ipv4DhcpEnabled == false &&
+              readBack.ipv4Gateway == gateway.trim();
+        }
       } on OnvifException {
-        gatewayApplied = false;
+        gatewayVerified = false;
       }
     }
-    final updated = verifyDevice.copyWith(
+
+    final updated = readBack.copyWith(
       ipv4Address: address.trim(),
       ipv4SubnetMask: subnetMask.trim(),
-      ipv4Gateway: gatewayApplied && gateway.trim().isNotEmpty ? gateway.trim() : device.ipv4Gateway,
+      ipv4Gateway: gatewayVerified && gateway.trim().isNotEmpty
+          ? gateway.trim() : readBack.ipv4Gateway,
       ipv4DhcpEnabled: false,
       ipv4ConfigurationKnown: true,
       discoverySources: _append(device.discoverySources, 'ONVIF GetNetworkInterfaces'),
     );
     return OnvifWriteResult(
       device: updated,
-      verified: gatewayApplied,
-      message: gatewayApplied
-          ? 'Static IPv4 address verified at ${address.trim()}${gateway.trim().isEmpty ? '' : '; gateway was also applied'}.'
-          : 'The new IP address was verified, but the gateway change was not confirmed. Inventory now records the new IP and retains the previous gateway.',
+      verified: gatewayVerified,
+      message: gatewayVerified
+          ? 'Static IPv4 address, subnet mask and DHCP-disabled state verified at ${address.trim()}${gateway.trim().isEmpty ? '' : '; gateway read-back also matched'}.'
+          : 'Static IPv4 address, subnet mask and DHCP-disabled state were verified, but the requested gateway was not confirmed by read-back. The actual gateway value is retained.',
     );
   }
 
