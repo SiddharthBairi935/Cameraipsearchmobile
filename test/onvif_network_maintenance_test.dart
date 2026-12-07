@@ -42,6 +42,29 @@ void main() {
     } finally { await subscription.cancel(); await server.close(force: true); }
   });
 
+  test('blocks DHCP write when fresh camera identity does not match inventory', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var writes = 0;
+    final subscription = server.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
+      if (body.contains('GetDeviceInformation')) {
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>different-camera</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+      } else if (body.contains('SetNetworkInterfaces')) {
+        writes++;
+        request.response.write('<SetNetworkInterfacesResponse/>');
+      }
+      await request.response.close();
+    });
+    try {
+      await expectLater(
+        OnvifDeviceService().setDhcp(device(server.port), enabled: true),
+        throwsA(isA<OnvifException>()),
+      );
+      expect(writes, 0);
+    } finally { await subscription.cancel(); await server.close(force: true); }
+  });
+
   test('manual DNS change is verified using GetDNS read-back', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final subscription = server.listen((request) async {
