@@ -31,6 +31,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   static final InternetAddress onvifGroup = InternetAddress('239.255.255.250');
 
   final Map<String, CameraDevice> _devices = {};
+  final Set<String> _seenThisRun = {};
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
   int _sequence = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
@@ -96,6 +97,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _selectedInterfaceName = interfaceName;
     final generation = ++_discoveryGeneration;
     _isScanning = true;
+    _seenThisRun.clear();
     _setStatus('Checking active IPv4 network interfaces…');
 
     try {
@@ -392,6 +394,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final key = matchedKey ?? (incoming.macAddress.isNotEmpty
         ? incoming.macAddress : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
     if (key.isEmpty) return;
+    if (_isScanning && incoming.discoverySources.any((source) =>
+        source == 'ONVIF WS-Discovery' || source == 'Project UDP 9988' ||
+        source == 'SSDP/UPnP' || source == 'Local subnet TCP scan')) {
+      _seenThisRun.add(key);
+    }
     final existing = matchedKey == null ? null : _devices.remove(matchedKey);
     if (existing == null) {
       _devices[key] = incoming;
@@ -763,8 +770,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _timeout = null;
     _isScanning = false;
     _closeSockets();
-    _setStatus('Discovery finished. ${_devices.length} device(s) found.');
-    onOperation?.call('Discovery', _selectedInterfaceName, 'Completed', '${_devices.length} device(s) in local inventory.');
+    final newlyObserved = _seenThisRun.length;
+    _setStatus('Discovery finished. $newlyObserved newly observed device(s); ${_devices.length} device(s) in saved inventory.');
+    onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
+        '$newlyObserved newly observed device(s); ${_devices.length} device(s) in local inventory.');
   }
 
   Future<void> cancelDiscovery({bool notify = true}) async {
