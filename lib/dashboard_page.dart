@@ -276,17 +276,27 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
+  List<Map<String, dynamic>> _nativeIpv4Addresses() {
+    final raw = nativeInterfaceDetails?['addresses'];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((entry) => Map<String, dynamic>.from(entry)).where((entry) {
+      final address = entry['address'];
+      final prefix = entry['prefixLength'];
+      return address is String && prefix is num && prefix >= 1 && prefix <= 32;
+    }).toList(growable: false);
+  }
+
   String _defaultSubnetCidr() {
     final network = activeInterface;
     if (network == null) return '';
+    final nativeAddresses = _nativeIpv4Addresses();
     for (final address in network.addresses) {
       if (address.type != InternetAddressType.IPv4) continue;
-      try {
-        final dynamic details = address;
-        final prefix = details.prefixLength;
-        if (prefix is int && prefix >= 1 && prefix <= 30) return '${address.address}/$prefix';
-      } on NoSuchMethodError {
-        // Older Dart SDKs do not expose InterfaceAddress.prefixLength.
+      for (final details in nativeAddresses) {
+        if (details['address'] == address.address) {
+          final prefix = (details['prefixLength'] as num).toInt();
+          if (prefix >= 1 && prefix <= 30) return '${address.address}/$prefix';
+        }
       }
     }
     return '';
@@ -294,15 +304,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   String _interfaceAddressSummary(NetworkInterface? network) {
     if (network == null) return 'Select an active IPv4 interface';
+    final nativeAddresses = _nativeIpv4Addresses();
     return network.addresses.map((address) {
       final fields = <String>[address.address];
-      try {
-        final dynamic details = address;
-        fields.add('/${details.prefixLength}');
-        final broadcast = details.broadcast;
-        if (broadcast is InternetAddress) fields.add('broadcast ${broadcast.address}');
-      } on NoSuchMethodError {
-        // Older supported Dart SDKs expose only the interface IP.
+      for (final details in nativeAddresses) {
+        if (details['address'] != address.address) continue;
+        fields.add('/${details['prefixLength']}');
+        final broadcast = details['broadcast'];
+        if (broadcast is String && broadcast.isNotEmpty) fields.add('broadcast $broadcast');
+        break;
       }
       return fields.join(' ');
     }).join(' · ');
