@@ -278,7 +278,6 @@ class OnvifDeviceService {
         '<tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP>'
         '</tt:IPv4></tds:NetworkInterface>';
     await _verifyDeviceIdentity(device);
-    await _verifyDeviceIdentity(device);
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
     if (!const {'true', 'false', '1', '0'}.contains(reboot)) {
@@ -386,6 +385,7 @@ class OnvifDeviceService {
         '<tds:NetworkInterface><tt:IPv4><tt:Enabled>true</tt:Enabled><tt:DHCP>false</tt:DHCP>'
         '<tt:Manual><tt:Address>${_xml(address.trim())}</tt:Address><tt:PrefixLength>$prefix</tt:PrefixLength>'
         '</tt:Manual></tt:IPv4></tds:NetworkInterface>';
+    await _verifyDeviceIdentity(device);
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
     if (reboot != 'true' && reboot != 'false' && reboot != '1' && reboot != '0') {
