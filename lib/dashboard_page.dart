@@ -231,7 +231,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
     if (snapshot != _lastInventorySnapshot) {
       _lastInventorySnapshot = snapshot;
-      unawaited(store.save(discovery.devices));
+      unawaited(store.save(discovery.devices).catchError((Object error) {
+        unawaited(diagnostics.log('error', 'Inventory persistence failed: $error'));
+      }));
     }
   }
   @override
@@ -584,9 +586,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (values == null || !mounted) return;
     final fromDhcp = values[0] == 'dhcp';
     final servers = [values[1], values[2]].where((v) => v.isNotEmpty).toList();
-    if (!fromDhcp && (servers.isEmpty || servers.length > 2 ||
-        servers.any((v) { final ip = InternetAddress.tryParse(v); return ip == null || ip.type != InternetAddressType.IPv4; }))) {
-      _msg('Enter one or two valid IPv4 DNS addresses.'); return;
+    if (!fromDhcp) {
+      final validation = NetworkConfigValidator.validateDnsServers(servers);
+      if (validation != null) { _msg(validation); return; }
     }
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Confirm DNS change'),
