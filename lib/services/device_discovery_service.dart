@@ -550,6 +550,15 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (localAddress.type != InternetAddressType.IPv4 || localAddress.isLoopback || localAddress.isMulticast) {
       throw const FormatException('A usable local IPv4 address is required.');
     }
+    if (interfaceName.isNotEmpty) {
+      final selected = (await NetworkInterface.list(
+        type: InternetAddressType.IPv4, includeLoopback: false, includeLinkLocal: true,
+      )).where((network) => network.name == interfaceName);
+      if (selected.isEmpty || !selected.first.addresses.any((address) =>
+          address.type == InternetAddressType.IPv4 && address.address == localAddress.address)) {
+        throw const FormatException('The scan source address does not belong to the selected network interface.');
+      }
+    }
     final ip = localAddress.rawAddress;
     final maskBytes = mask.rawAddress;
     if (ip.length != 4 || maskBytes.length != 4) throw const FormatException('IPv4 only.');
@@ -664,6 +673,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
     } on SocketException {
       // Fall back to OS routing only when no selected-interface source is known.
+    }
+    if (_selectedInterfaceName.isNotEmpty && sourceAddress == null) {
+      return 'Interface unavailable';
     }
     for (final port in {...device.openPorts, ...ports}) {
       if (_cancelReachability || _disposed) return 'Cancelled';
