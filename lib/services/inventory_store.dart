@@ -156,6 +156,7 @@ class InventoryStore {
 
   /// Creates a consistent, standalone SQLite backup after checkpointing WAL.
   Future<void> exportBackup(File destination) async {
+    await _writeQueue;
     final db = await _db;
     await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
     final source = File(db.path);
@@ -172,6 +173,7 @@ class InventoryStore {
   /// Validates a mobile inventory backup, retains a pre-restore snapshot, and
   /// rolls back to that snapshot if the restored database fails integrity checks.
   Future<File> restoreBackup(File backup) async {
+    await _writeQueue;
     final validationDb = await openDatabase(
       backup.path,
       readOnly: true,
@@ -249,6 +251,7 @@ class InventoryStore {
   }
 
   Future<void> close() async {
+    await _writeQueue;
     await _database?.close();
     _database = null;
   }
