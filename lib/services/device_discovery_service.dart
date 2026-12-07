@@ -684,8 +684,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<int> checkReachabilityBatch(
     List<CameraDevice> devices, {
+    String interfaceName = '',
     void Function(int completed, int total, CameraDevice current)? onProgress,
   }) async {
+    if (interfaceName.isNotEmpty) _selectedInterfaceName = interfaceName;
     if (!await _ensureLocalNetworkAccess()) {
       onOperation?.call('Reachability', '', 'Failed', 'Local network permission was not granted.');
       return 0;
