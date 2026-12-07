@@ -654,8 +654,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
       );
       for (final network in interfaces) {
         if (_selectedInterfaceName.isNotEmpty && network.name != _selectedInterfaceName) continue;
-        sourceAddress = network.addresses.where((a) =>
-          a.type == InternetAddressType.IPv4 && !a.isLoopback).firstOrNull;
+        for (final candidate in network.addresses) {
+          if (candidate.type == InternetAddressType.IPv4 && !candidate.isLoopback) {
+            sourceAddress = candidate;
+            break;
+          }
+        }
         if (sourceAddress != null) break;
       }
     } on SocketException {
