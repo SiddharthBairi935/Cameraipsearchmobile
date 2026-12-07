@@ -414,6 +414,9 @@ class OnvifDeviceService {
     var gatewayVerified = gateway.trim().isEmpty;
     if (gateway.trim().isNotEmpty) {
       try {
+        // The address change can expose a different host at the new IP.
+        // Revalidate the selected camera again before the second write.
+        await _verifyDeviceIdentity(verifyDevice);
         final gatewayResponse = await _post(verifyDevice, 'SetNetworkDefaultGateway',
             body: '<tds:IPv4Address>${_xml(gateway.trim())}</tds:IPv4Address>');
         if (_firstElement(gatewayResponse, 'SetNetworkDefaultGatewayResponse') != null) {
