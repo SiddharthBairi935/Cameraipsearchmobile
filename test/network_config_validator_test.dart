@@ -52,6 +52,15 @@ void main() {
       ), contains('network or broadcast'));
     });
 
+    test('accepts only unique unicast IPv4 DNS servers', () {
+      expect(NetworkConfigValidator.validateDnsServers(['1.1.1.1', '8.8.8.8']), isNull);
+      expect(NetworkConfigValidator.validateDnsServers(['127.0.0.1']), isNotNull);
+      expect(NetworkConfigValidator.validateDnsServers(['169.254.1.1']), isNotNull);
+      expect(NetworkConfigValidator.validateDnsServers(['224.0.0.1']), isNotNull);
+      expect(NetworkConfigValidator.validateDnsServers(['240.0.0.1']), isNotNull);
+      expect(NetworkConfigValidator.validateDnsServers(['1.1.1.1', '1.1.1.1']), contains('different'));
+    });
+
     test('allows omitted gateway and DNS', () {
       expect(NetworkConfigValidator.validateStaticIpv4(
         address: '10.0.0.12',
