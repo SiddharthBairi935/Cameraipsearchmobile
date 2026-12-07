@@ -664,22 +664,24 @@ class DeviceDiscoveryService extends ChangeNotifier {
   Future<String> _checkDevice(CameraDevice device) async {
     const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
     InternetAddress? sourceAddress;
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4, includeLoopback: false,
-      );
-      for (final network in interfaces) {
-        if (_selectedInterfaceName.isNotEmpty && network.name != _selectedInterfaceName) continue;
-        for (final candidate in network.addresses) {
-          if (candidate.type == InternetAddressType.IPv4 && !candidate.isLoopback) {
-            sourceAddress = candidate;
-            break;
+    if (_selectedInterfaceName.isNotEmpty) {
+      try {
+        final interfaces = await NetworkInterface.list(
+          type: InternetAddressType.IPv4, includeLoopback: false,
+        );
+        for (final network in interfaces) {
+          if (network.name != _selectedInterfaceName) continue;
+          for (final candidate in network.addresses) {
+            if (candidate.type == InternetAddressType.IPv4 && !candidate.isLoopback) {
+              sourceAddress = candidate;
+              break;
+            }
           }
+          break;
         }
-        if (sourceAddress != null) break;
+      } on SocketException {
+        // The selected-interface request below fails closed without a source address.
       }
-    } on SocketException {
-      // Fall back to OS routing only when no selected-interface source is known.
     }
     if (_selectedInterfaceName.isNotEmpty && sourceAddress == null) {
       return 'Interface unavailable';
