@@ -579,55 +579,60 @@ class DeviceDiscoveryService extends ChangeNotifier {
     for (var host = start; host <= end; host++) {
       if (host != own) hosts.add(host);
     }
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 34567];
+    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
     var completed = 0;
     var candidates = 0;
     _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 256-address window (${hosts.length} hosts) on a larger subnet…');
     final tasks = <Future<void>>[];
     final semaphore = _AsyncSemaphore(24);
-    for (final host in hosts) {
-      final address = InternetAddress.fromRawAddress(Uint8List.fromList([
-        (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
-      ]));
-      tasks.add(() async {
-        await semaphore.acquire();
-        try {
-          final openPorts = <int>[];
-          for (final port in ports) {
-            if (_cancelSubnet) break;
-            try {
-              final socket = await Socket.connect(address, port, timeout: const Duration(milliseconds: 450));
-              socket.destroy();
-              openPorts.add(port);
-            } on SocketException {
-              // Closed or filtered port; continue with the next bounded probe.
-            } on TimeoutException {
-              // A timeout is not evidence that the device is absent.
+    try {
+      for (final host in hosts) {
+        final address = InternetAddress.fromRawAddress(Uint8List.fromList([
+          (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
+        ]));
+        tasks.add(() async {
+          await semaphore.acquire();
+          try {
+            final openPorts = <int>[];
+            for (final port in ports) {
+              if (_cancelSubnet || _disposed) break;
+              try {
+                final socket = await Socket.connect(address, port,
+                    sourceAddress: localAddress,
+                    timeout: const Duration(milliseconds: 350));
+                socket.destroy();
+                openPorts.add(port);
+              } on SocketException {
+                // Closed or filtered port; continue with the next bounded probe.
+              } on TimeoutException {
+                // A timeout is not evidence that the device is absent.
+              }
             }
+            if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
+              candidates++;
+              _merge(CameraDevice(
+                id: address.address,
+                ipAddress: address.address,
+                manufacturer: 'Unknown',
+                model: 'Unverified network device',
+                activationState: 'Unverified',
+                discoverySources: const ['Local subnet TCP scan'],
+                isCandidate: true,
+                openPorts: openPorts,
+                lastSeen: DateTime.now(),
+              ));
+            }
+          } finally {
+            completed++;
+            onProgress?.call(completed, hosts.length, candidates);
+            semaphore.release();
           }
-          if (!_cancelSubnet && openPorts.isNotEmpty) {
-            candidates++;
-            _merge(CameraDevice(
-              id: address.address,
-              ipAddress: address.address,
-              manufacturer: 'Unknown',
-              model: 'Unverified network device',
-              activationState: 'Unverified',
-              discoverySources: const ['Local subnet TCP scan'],
-              isCandidate: true,
-              openPorts: openPorts,
-              lastSeen: DateTime.now(),
-            ));
-          }
-        } finally {
-          completed++;
-          onProgress?.call(completed, hosts.length, candidates);
-          semaphore.release();
-        }
-      }());
+        }());
+      }
+      await Future.wait(tasks);
+    } finally {
+      _isSubnetScanning = false;
     }
-    await Future.wait(tasks);
-    _isSubnetScanning = false;
     final cancelled = _cancelSubnet;
     _setStatus(cancelled ? 'Subnet scan cancelled after $completed host(s).' : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).');
     onOperation?.call('Subnet scan', _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
@@ -641,19 +646,36 @@ class DeviceDiscoveryService extends ChangeNotifier {
   }
 
   Future<String> _checkDevice(CameraDevice device) async {
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 34567];
+    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
+    InternetAddress? sourceAddress;
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4, includeLoopback: false,
+      );
+      for (final network in interfaces) {
+        if (_selectedInterfaceName.isNotEmpty && network.name != _selectedInterfaceName) continue;
+        sourceAddress = network.addresses.where((a) =>
+          a.type == InternetAddressType.IPv4 && !a.isLoopback).firstOrNull;
+        if (sourceAddress != null) break;
+      }
+    } on SocketException {
+      // Fall back to OS routing only when no selected-interface source is known.
+    }
     for (final port in {...device.openPorts, ...ports}) {
+      if (_cancelReachability || _disposed) return 'Cancelled';
       try {
-        final socket = await Socket.connect(device.ipAddress, port, timeout: const Duration(milliseconds: 550));
+        final socket = await Socket.connect(device.ipAddress, port,
+          sourceAddress: sourceAddress,
+          timeout: const Duration(milliseconds: 300));
         socket.destroy();
         return 'Reachable';
       } on SocketException {
         // Try next supported service port.
       } on TimeoutException {
-        // Continue with bounded attempts.
+        // Short bounded attempt keeps cancellation responsive.
       }
     }
-    return 'No response';
+    return _cancelReachability ? 'Cancelled' : 'No response';
   }
 
   Future<int> checkReachabilityBatch(
@@ -671,6 +693,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       onProgress?.call(completed, devices.length, device);
       final result = await _checkDevice(device);
       final checkedAt = DateTime.now().toIso8601String();
+      if (result == 'Cancelled') break;
       _merge(device.copyWith(
         reachabilityStatus: result,
         reachabilityCheckedAt: checkedAt,
