@@ -23,6 +23,8 @@ void main() {
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
       if (body.contains('SetNetworkInterfaces')) {
         expect(body, contains('<tt:DHCP>true</tt:DHCP>'));
+        expect(body, isNot(contains('<tt:Config>')));
+        expect(body, contains('<tt:IPv4><tt:Enabled>true</tt:Enabled><tt:DHCP>true</tt:DHCP></tt:IPv4>'));
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:SetNetworkInterfacesResponse><tds:RebootNeeded>false</tds:RebootNeeded></tds:SetNetworkInterfacesResponse></s:Body></s:Envelope>');
       } else if (body.contains('GetNetworkInterfaces')) {
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:GetNetworkInterfacesResponse><tds:NetworkInterfaces token="if0"><tt:IPv4><tt:Config><tt:DHCP>true</tt:DHCP><tt:FromDHCP><tt:Address>127.0.0.1</tt:Address><tt:PrefixLength>8</tt:PrefixLength></tt:FromDHCP></tt:Config></tt:IPv4></tds:NetworkInterfaces></tds:GetNetworkInterfacesResponse></s:Body></s:Envelope>');
