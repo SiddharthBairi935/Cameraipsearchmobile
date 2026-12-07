@@ -344,6 +344,97 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
+  bool _sameCameraIdentity(CameraDevice expected, CameraDevice observed) {
+    final serialMatches = expected.serialNumber.trim().isNotEmpty &&
+        observed.serialNumber.trim() == expected.serialNumber.trim();
+    final hardwareMatches = expected.hardwareId.trim().isNotEmpty &&
+        observed.hardwareId.trim() == expected.hardwareId.trim();
+    String normalizeMac(String value) => value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+    final expectedMac = normalizeMac(expected.macAddress);
+    final macMatches = expectedMac.isNotEmpty && normalizeMac(observed.macAddress) == expectedMac;
+    return serialMatches || hardwareMatches || macMatches;
+  }
+
+  Future<void> _initializeCamera(CameraDevice device) async {
+    if (device.serialNumber.trim().isEmpty &&
+        device.hardwareId.trim().isEmpty &&
+        device.macAddress.trim().isEmpty) {
+      _msg('Initialization verification requires a previously recorded serial number, hardware ID or MAC address. Refresh device information first.');
+      await _record('Camera setup', device.ipAddress, 'Blocked',
+          'No strong identity evidence was available before opening setup.');
+      return;
+    }
+    if (discovery.isScanning || discovery.isSubnetScanning) {
+      _msg('Finish the active network scan before starting camera setup verification.');
+      return;
+    }
+    final uri = Uri(scheme: 'http', host: device.ipAddress);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened) {
+      _msg('Could not open the camera setup page.');
+      await _record('Camera setup', device.ipAddress, 'Failed', 'The system browser could not open the camera URL.');
+      return;
+    }
+    await _record('Camera setup opened', device.ipAddress, 'Started',
+        'Opened the camera web interface in the system browser. Setup completion is not inferred.');
+    if (!mounted) return;
+    final completed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Camera setup'),
+        content: Text(
+          'Complete activation or setup in the camera page, then return here. Oxita will run fresh discovery and look for the same camera using its saved identity evidence. Closing this prompt does not mark the camera initialized.\n\nCamera: ${device.ipAddress} · ${device.manufacturer} · ${device.model}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not finished')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Setup complete — verify')),
+        ],
+      ),
+    );
+    if (completed != true || !mounted) {
+      await _record('Camera setup', device.ipAddress, 'Verification pending',
+          'The setup page was closed without requesting identity verification.');
+      return;
+    }
+
+    await discovery.startDiscovery(interfaceName: interfaceName ?? '');
+    for (var attempt = 0; attempt < 60 && discovery.isScanning; attempt++) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (!mounted) return;
+    }
+    if (discovery.isScanning) {
+      await discovery.cancelDiscovery();
+      await _record('Camera setup verification', device.ipAddress, 'Timed out',
+          'Discovery did not finish within the verification window. Setup remains unverified.');
+      _msg('Verification timed out. Run discovery again; setup remains unverified.');
+      return;
+    }
+
+    // Allow ONVIF enrichment to populate serial/hardware identity for cameras
+    // that were rediscovered at a different address.
+    await Future.delayed(const Duration(seconds: 2));
+    final candidates = discovery.devices.where((candidate) =>
+        candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
+    for (final candidate in candidates) {
+      if (_sameCameraIdentity(device, candidate)) continue;
+      await discovery.refreshDeviceInfo(candidate);
+    }
+    CameraDevice? matched;
+    for (final candidate in discovery.devices) {
+      if (_sameCameraIdentity(device, candidate)) { matched = candidate; break; }
+    }
+    if (matched == null) {
+      await _record('Camera setup verification', device.ipAddress, 'Not verified',
+          'No rediscovered device matched the selected camera by serial number, hardware ID or MAC. Activation remains unverified.');
+      _msg('The selected camera could not be matched after setup. Activation remains unverified.');
+      return;
+    }
+    await discovery.refreshDeviceInfo(matched);
+    await _record('Camera setup verification', matched.ipAddress, 'Identity matched',
+        'Fresh discovery matched the selected camera by strong identity evidence. Activation status is not inferred from closing the setup page.');
+    _msg('Camera identity matched at ${matched.ipAddress}. Review its reported status; activation is not automatically marked complete.');
+  }
+
   Future<void> _refreshDevice(CameraDevice device) async {
     try {
       await discovery.refreshDeviceInfo(device);    } catch (error) {
@@ -1410,11 +1501,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         )),
         const SizedBox(width: 8),
         Expanded(child: OutlinedButton.icon(
-          onPressed: () async {
-            final uri = Uri(scheme: 'http', host: device.ipAddress);
-            final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-            if (!launched) _msg('Could not open the camera web interface.');          },
-          icon: const Icon(Icons.open_in_browser), label: const Text('Open web UI'),
+          onPressed: () => unawaited(_initializeCamera(device)),
+          icon: const Icon(Icons.open_in_browser), label: const Text('Initialize / open setup'),
         )),
       ]),
       const SizedBox(height: 20),
