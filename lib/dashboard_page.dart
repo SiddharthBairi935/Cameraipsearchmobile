@@ -422,7 +422,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final targets = selected.isEmpty ? visible : discovery.devices.where((d)=>selected.contains(_key(d))).toList();
     if (targets.isEmpty) { _msg('Add or discover devices first.'); return; }
     setState(()=>checking=true);
-    final count = await discovery.checkReachabilityBatch(targets,onProgress:(done,total,d){if(mounted)setState(()=>reachabilityProgress='Reachability: $done/$total · ${d.ipAddress}');});
+    final count = await discovery.checkReachabilityBatch(
+      targets, interfaceName: interfaceName ?? '',
+      onProgress:(done,total,d){if(mounted)setState(()=>reachabilityProgress='Reachability: $done/$total · ${d.ipAddress}');},
+    );
     if(mounted)setState(() { checking=false; reachabilityProgress=''; selected.clear(); });
     _msg('Checked $count device(s).');
   }
