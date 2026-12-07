@@ -300,9 +300,9 @@ class OnvifDeviceService {
     if (fromDhcp && normalized.isNotEmpty) {
       throw const OnvifException('Do not supply manual DNS servers when selecting DHCP-provided DNS.');
     }
-    if (!fromDhcp && (normalized.isEmpty || normalized.length > 2 ||
-        normalized.any((v) { final ip = InternetAddress.tryParse(v); return ip == null || ip.type != InternetAddressType.IPv4; }))) {
-      throw const OnvifException('Enter one or two valid IPv4 DNS server addresses.');
+    if (!fromDhcp) {
+      final validation = NetworkConfigValidator.validateDnsServers(normalized);
+      if (validation != null) throw OnvifException(validation);
     }
     await _verifyDeviceIdentity(device);
     final dnsXml = normalized.map((ip) =>
