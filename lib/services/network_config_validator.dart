@@ -41,6 +41,22 @@ class NetworkConfigValidator {
     return null;
   }
 
+  static String? validateDnsServers(List<String> servers) {
+    final normalized = servers.map((value) => value.trim()).where((value) => value.isNotEmpty).toList();
+    if (normalized.isEmpty || normalized.length > 2) {
+      return 'Enter one or two IPv4 DNS server addresses.';
+    }
+    final seen = <String>{};
+    for (final server in normalized) {
+      if (_parseUnicast(server) == null) {
+        return 'DNS servers must be valid unicast IPv4 addresses (not loopback, link-local, multicast or reserved).';
+      }
+      final canonical = InternetAddress.tryParse(server)!.address;
+      if (!seen.add(canonical)) return 'Primary and secondary DNS addresses must be different.';
+    }
+    return null;
+  }
+
   static List<int>? _parseUnicast(String value) {
     final parsed = InternetAddress.tryParse(value.trim());
     if (parsed == null ||
@@ -48,7 +64,10 @@ class NetworkConfigValidator {
         parsed.isLoopback ||
         parsed.isMulticast ||
         parsed.address == '0.0.0.0' ||
-        parsed.address == '255.255.255.255') { return null; }
+        parsed.address == '255.255.255.255' ||
+        parsed.rawAddress.first == 0 ||
+        parsed.rawAddress.first >= 240 ||
+        (parsed.rawAddress[0] == 169 && parsed.rawAddress[1] == 254)) { return null; }
     return parsed.rawAddress;
   }
 
