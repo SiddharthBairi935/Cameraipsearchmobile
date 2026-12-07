@@ -14,8 +14,8 @@ This document is the cross-platform acceptance checklist for the desktop Qt appl
 | Manual add / rename / remove | Implemented | Implemented | Local inventory operations |
 | Device details and capability evidence | Implemented | Implemented | Capability evidence is not vendor certification |
 | Batch refresh / device information | Implemented | Implemented | Sequential/bounded operations with history |
-| Static IPv4 | Implemented | Implemented | Fresh identity + interface profile read-back + conflict preflight; unknown conflict status blocks |
-| Bulk static IPv4 planning | Implemented | Implemented | Per-camera sequential writes and preflight; no automatic rollback |
+| Static IPv4 | Implemented only where the OS probe can explicitly prove Clear; Windows/macOS may block | Implemented behind fail-closed preflight; current Android/iOS probes cannot prove Clear, so writes remain blocked | Fresh identity + interface profile read-back + conflict preflight; Unknown never becomes Clear |
+| Bulk static IPv4 planning | Implemented only where the OS probe can explicitly prove Clear | Planner and sequential executor implemented; current Android/iOS probes cannot prove Clear, so writes remain blocked | Per-camera preflight immediately before each write; no automatic rollback |
 | DHCP enable / disable | Implemented | Implemented | Correct ONVIF Set request hierarchy and read-back |
 | DNS manual / DHCP | Implemented | Implemented | Strict unicast validation and explicit FromDHCP read-back |
 | Reboot | Implemented | Implemented | Fresh identity check; accepted request is not proof reboot completed |
