@@ -31,7 +31,7 @@ The desktop app is C++20 / Qt 6 with local SQLite storage. The mobile app is a s
 - Factory reset remains disabled to match desktop policy until exact-model/firmware support, authorization and recovery behavior are verified.
 - Mobile includes single and sequential bulk static-IPv4 workflows. Android can report positive interface-scoped reachability evidence as occupied, but Android/iOS public app APIs do not provide a validated ARP duplicate-address-detection result that proves an address Clear. No response remains Unknown and blocks writes; never treat silence as a free address.
 - Desktop uses a resizable side-by-side inventory/inspector. Mobile intentionally uses a touch-friendly bottom-sheet inspector instead.
-- Desktop's native desktop workflows and OS integrations are not copied verbatim into Flutter.
+- Camera initialization opens the setup page in the OS browser, then runs fresh discovery and verifies the same camera by strong identity evidence. Unlike the desktop embedded browser, mobile intentionally does not offer an invalid-TLS-certificate bypass.
 
 Ported classification and discovery are triage features, not vendor certification. TCP-only scans can miss UDP-only devices. Link-local discovery does not cross routers or VLANs.
 
