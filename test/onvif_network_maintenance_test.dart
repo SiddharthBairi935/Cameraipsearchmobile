@@ -84,7 +84,7 @@ void main() {
     try {
       final message = await OnvifDeviceService().reboot(device(server.port));
       expect(message, contains('accepted'));
-      expect(calls, 1);
+      expect(calls, 2); // Fresh identity read, then one reboot write.
     } finally { await subscription.cancel(); await server.close(force: true); }
   });
 
