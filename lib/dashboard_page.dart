@@ -412,8 +412,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await discovery.scanSubnet(ip,mask,interfaceName: interfaceName ?? '',onProgress:(done,total,candidates){ if(mounted)setState(()=>subnetProgress='Subnet: $done/$total · $candidates candidates'); });
       if(mounted)setState(()=>subnetProgress='');
     } on FormatException catch(e) {
+      if (mounted) setState(() => subnetProgress = '');
       await _record('Subnet scan', interfaceName ?? '', 'Failed', e.message);
       _msg(e.message);
+    } catch (error) {
+      if (mounted) setState(() => subnetProgress = '');
+      await _record('Subnet scan', interfaceName ?? '', 'Failed', error.toString());
+      _msg('Subnet scan failed: $error');
     }
   }
 
