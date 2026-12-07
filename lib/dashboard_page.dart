@@ -97,6 +97,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
   String? _lastInventorySnapshot;
+  Timer? _inventorySaveTimer;
 
   @override
   void initState() {
