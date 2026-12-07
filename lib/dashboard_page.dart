@@ -645,6 +645,19 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       _msg('Address is already used by a local interface or another inventory device, gateway or DNS server.');
       return;
     }
+    // Single-device writes must use the same fail-closed live conflict policy
+    // as bulk assignment. "Unknown" is not equivalent to "clear".
+    if (proposed != null && proposed.address != d.ipAddress) {
+      final probe = await _probeIpv4Conflict(proposed.address);
+      if (probe.state != IpAddressProbeState.clear) {
+        final reason = probe.state == IpAddressProbeState.conflict
+            ? 'The proposed address is already responding on the selected network.'
+            : 'The app cannot safely determine whether the proposed address is free on this platform.';
+        _msg('$reason Static IP change blocked. ${probe.evidence}');
+        await _record('Static IPv4 preflight', proposed.address, 'Blocked', probe.evidence);
+        return;
+      }
+    }
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
       content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating inventory.'),
