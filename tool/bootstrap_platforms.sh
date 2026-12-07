@@ -46,12 +46,23 @@ class MainActivity : FlutterActivity() {
                     if (networkInterface == null) {
                         result.success(mapOf("available" to false, "name" to requested))
                     } else {
+                        val ipv4Addresses = networkInterface.interfaceAddresses.mapNotNull { entry ->
+                            val address = entry.address as? java.net.Inet4Address ?: return@mapNotNull null
+                            val prefix = entry.networkPrefixLength.toInt()
+                            if (prefix !in 1..32) return@mapNotNull null
+                            mapOf(
+                                "address" to address.hostAddress,
+                                "prefixLength" to prefix,
+                                "broadcast" to (entry.broadcast as? java.net.Inet4Address)?.hostAddress.orEmpty()
+                            )
+                        }
                         result.success(mapOf(
                             "available" to true,
                             "name" to networkInterface.name,
                             "mtu" to runCatching { networkInterface.mtu }.getOrNull(),
                             "isUp" to runCatching { networkInterface.isUp }.getOrDefault(false),
-                            "isLoopback" to runCatching { networkInterface.isLoopback }.getOrDefault(false)
+                            "isLoopback" to runCatching { networkInterface.isLoopback }.getOrDefault(false),
+                            "addresses" to ipv4Addresses
                         ))
                     }
                 } catch (error: Exception) {
@@ -287,6 +298,7 @@ if app_delegate.exists():
         var found = false
         var isUp = false
         var isLoopback = false
+        var ipv4Addresses: [[String: Any]] = []
         while let current = cursor {
           let item = current.pointee
           if let interfaceName = item.ifa_name,
@@ -294,7 +306,26 @@ if app_delegate.exists():
             found = true
             isUp = (item.ifa_flags & UInt32(IFF_UP)) != 0
             isLoopback = (item.ifa_flags & UInt32(IFF_LOOPBACK)) != 0
-            break
+            if let addressPointer = item.ifa_addr,
+               Int32(addressPointer.pointee.sa_family) == AF_INET,
+               let maskPointer = item.ifa_netmask {
+              let address = addressPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+              let mask = maskPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+              var addressValue = address.s_addr
+              var maskValue = mask.s_addr
+              var addressBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+              var maskBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+              let addressText = withUnsafePointer(to: &addressValue) {
+                inet_ntop(AF_INET, $0, &addressBuffer, socklen_t(INET_ADDRSTRLEN))
+              }.map { String(cString: $0) } ?? ""
+              _ = withUnsafePointer(to: &maskValue) {
+                inet_ntop(AF_INET, $0, &maskBuffer, socklen_t(INET_ADDRSTRLEN))
+              }
+              let prefix = maskBuffer.filter { $0 == 49 }.count
+              if !addressText.isEmpty && prefix > 0 && prefix <= 32 {
+                ipv4Addresses.append(["address": addressText, "prefixLength": prefix])
+              }
+            }
           }
           cursor = item.ifa_next
         }
@@ -304,7 +335,8 @@ if app_delegate.exists():
           "isUp": isUp,
           "isLoopback": isLoopback,
           "mtu": NSNull(),
-          "mtuAvailable": false
+          "mtuAvailable": false,
+          "addresses": ipv4Addresses
         ])
       }
     }
