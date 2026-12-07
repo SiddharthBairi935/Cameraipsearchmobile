@@ -29,7 +29,7 @@ The desktop app is C++20 / Qt 6 with local SQLite storage. The mobile app is a s
 - DHCP and DNS writes now use ONVIF requests with read-back verification; reboot requires explicit confirmation and records request acceptance only.
 - Operation-level compatibility evidence is available in the Maintenance workspace; advertised service categories are not treated as proof of operation support.
 - Factory reset remains disabled to match desktop policy until exact-model/firmware support, authorization and recovery behavior are verified.
-- Mobile includes a sequential bulk static-IPv4 planner and per-camera execution workflow, but execution is intentionally fail-closed: current Android/iOS builds cannot positively establish a clear address using a validated interface-scoped ARP/DAD probe. Do not treat a silent probe as a free address.
+- Mobile includes single and sequential bulk static-IPv4 workflows. Android can report positive interface-scoped reachability evidence as occupied, but Android/iOS public app APIs do not provide a validated ARP duplicate-address-detection result that proves an address Clear. No response remains Unknown and blocks writes; never treat silence as a free address.
 - Desktop uses a resizable side-by-side inventory/inspector. Mobile intentionally uses a touch-friendly bottom-sheet inspector instead.
 - Desktop's native desktop workflows and OS integrations are not copied verbatim into Flutter.
 
