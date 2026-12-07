@@ -128,6 +128,61 @@ class OnvifDeviceService {
     return updated;
   }
 
+  String _normalizeMac(String value) =>
+      value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+
+  /// Confirms the endpoint still represents the selected physical device.
+  /// An IP address or ONVIF interface token alone is not stable identity.
+  Future<void> _verifyDeviceIdentity(CameraDevice device) async {
+    if (!isSafeEndpoint(device)) {
+      throw const OnvifException('Cannot verify identity through an unsafe ONVIF endpoint.');
+    }
+    final expectedSerial = device.serialNumber.trim();
+    final expectedHardware = device.hardwareId.trim();
+    final expectedMac = _normalizeMac(device.macAddress);
+    if (expectedSerial.isEmpty && expectedHardware.isEmpty && expectedMac.isEmpty) {
+      throw const OnvifException('Sensitive network changes are blocked because this camera has no previously recorded serial, hardware ID or MAC identity to revalidate. Refresh discovery and identity first.');
+    }
+
+    final info = await _post(device, 'GetDeviceInformation');
+    final actualSerial = _text(info, 'SerialNumber').trim();
+    final actualHardware = _text(info, 'HardwareId').trim();
+    var matchedStrongIdentity = false;
+    if (expectedSerial.isNotEmpty) {
+      if (actualSerial.isEmpty || actualSerial != expectedSerial) {
+        throw const OnvifException('Camera serial number changed or was not returned. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+    if (expectedHardware.isNotEmpty) {
+      if (actualHardware.isEmpty || actualHardware != expectedHardware) {
+        throw const OnvifException('Camera hardware ID changed or was not returned. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+
+    if (expectedMac.isNotEmpty) {
+      final network = await _post(device, 'GetNetworkInterfaces');
+      final interfaces = network.descendants.whereType<XmlElement>()
+          .where((e) => e.name.local == 'NetworkInterface' || e.name.local == 'NetworkInterfaces');
+      XmlElement? selected;
+      for (final item in interfaces) {
+        if (device.networkInterfaceToken.isNotEmpty &&
+            (item.getAttribute('token') ?? '') != device.networkInterfaceToken) continue;
+        selected = item;
+        break;
+      }
+      final actualMac = _normalizeMac(selected == null ? '' : _text(selected, 'HwAddress'));
+      if (actualMac.isEmpty || actualMac != expectedMac) {
+        throw const OnvifException('Camera MAC address changed or could not be confirmed on the selected ONVIF interface. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+    if (!matchedStrongIdentity) {
+      throw const OnvifException('Camera identity could not be revalidated. Sensitive operation was blocked.');
+    }
+  }
+
   Future<CameraDevice> _refreshNetworkInterfaces(CameraDevice device) async {
     final response = await _post(device, 'GetNetworkInterfaces');
     final responseElement = _firstElement(response, 'GetNetworkInterfacesResponse');
@@ -220,6 +275,8 @@ class OnvifDeviceService {
         '<tds:NetworkInterface><tt:IPv4><tt:Enabled>true</tt:Enabled>'
         '<tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP>'
         '</tt:IPv4></tds:NetworkInterface>';
+    await _verifyDeviceIdentity(device);
+    await _verifyDeviceIdentity(device);
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
     if (!const {'true', 'false', '1', '0'}.contains(reboot)) {
@@ -247,6 +304,7 @@ class OnvifDeviceService {
         normalized.any((v) { final ip = InternetAddress.tryParse(v); return ip == null || ip.type != InternetAddressType.IPv4; }))) {
       throw const OnvifException('Enter one or two valid IPv4 DNS server addresses.');
     }
+    await _verifyDeviceIdentity(device);
     final dnsXml = normalized.map((ip) =>
       '<tds:DNSManual><tt:Type>IPv4</tt:Type><tt:IPv4Address>${_xml(ip)}</tt:IPv4Address></tds:DNSManual>').join();
     final body = '<tds:FromDHCP>${fromDhcp ? 'true' : 'false'}</tds:FromDHCP>$dnsXml';
@@ -277,6 +335,7 @@ class OnvifDeviceService {
         !(device.discoverySources.any((source) => source.startsWith('ONVIF')) || device.onvifEndpoint.isNotEmpty)) {
       throw const OnvifException('Reboot requires a verified ONVIF device-service endpoint.');
     }
+    await _verifyDeviceIdentity(device);
     await _post(device, 'SystemReboot');
     return 'Camera accepted the ONVIF reboot request. Connectivity will be interrupted; rediscover the camera after it restarts.';
   }
@@ -291,6 +350,7 @@ class OnvifDeviceService {
           device.onvifEndpoint.isNotEmpty)) {
       throw const OnvifException('Factory reset requires a verified ONVIF device-service endpoint.');
     }
+    await _verifyDeviceIdentity(device);
     await _post(
       device,
       'SetSystemFactoryDefault',
