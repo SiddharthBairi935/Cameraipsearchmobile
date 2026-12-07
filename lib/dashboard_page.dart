@@ -769,6 +769,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         return;
       }
     }
+    if (!mounted) return;
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
       content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating inventory.'),
