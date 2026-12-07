@@ -423,8 +423,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final candidates = discovery.devices.where((candidate) =>
         candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
     for (final candidate in candidates) {
+      if (!mounted) return;
       if (_sameCameraIdentity(device, candidate)) continue;
-      await discovery.refreshDeviceInfo(candidate);
+      try {
+        await discovery.refreshDeviceInfo(candidate);
+      } catch (error) {
+        await diagnostics.log('warning', 'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
+      }
     }
     CameraDevice? matched;
     for (final candidate in discovery.devices) {
