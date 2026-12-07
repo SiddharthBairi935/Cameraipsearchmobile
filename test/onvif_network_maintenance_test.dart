@@ -24,7 +24,7 @@ void main() {
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
       if (body.contains('GetDeviceInformation')) {
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>test-serial</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
-      } else if ('SetNetworkInterfaces')) {
+      } else if (body.contains('SetNetworkInterfaces')) {
         expect(body, contains('<tt:DHCP>true</tt:DHCP>'));
         expect(body, isNot(contains('<tt:Config>')));
         expect(body, contains('<tt:IPv4><tt:Enabled>true</tt:Enabled><tt:DHCP>true</tt:DHCP></tt:IPv4>'));
@@ -49,7 +49,7 @@ void main() {
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
       if (body.contains('GetDeviceInformation')) {
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>test-serial</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
-      } else if ('SetDNS')) {
+      } else if (body.contains('SetDNS')) {
         expect(body, contains('<tt:IPv4Address>1.1.1.1</tt:IPv4Address>'));
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:SetDNSResponse/></s:Body></s:Envelope>');
       } else if (body.contains('GetDNS')) {
