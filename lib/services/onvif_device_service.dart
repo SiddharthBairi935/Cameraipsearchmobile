@@ -168,7 +168,9 @@ class OnvifDeviceService {
       XmlElement? selected;
       for (final item in interfaces) {
         if (device.networkInterfaceToken.isNotEmpty &&
-            (item.getAttribute('token') ?? '') != device.networkInterfaceToken) continue;
+            (item.getAttribute('token') ?? '') != device.networkInterfaceToken) {
+          continue;
+        }
         selected = item;
         break;
       }
@@ -683,16 +685,6 @@ class OnvifDeviceService {
     return count;
   }
 
-  static bool _verifyInterfaceAddress(XmlDocument doc, String token, String address) {
-    for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'NetworkInterface' || e.name.local == 'NetworkInterfaces')) {
-      if ((item.getAttribute('token') ?? '') != token) continue;
-      final addresses = item.descendants.whereType<XmlElement>()
-          .where((e) => e.name.local == 'Address' || e.name.local == 'IPv4Address')
-          .map((e) => e.innerText.trim());
-      return addresses.contains(address);
-    }
-    return false;
-  }
 }
 
 class OnvifCredentials {
