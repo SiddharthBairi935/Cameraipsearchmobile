@@ -11,7 +11,7 @@ class NetworkConfigValidator {
   }) {
     final ip = _parseUnicast(address);
     if (ip == null) return 'Enter a valid unicast IPv4 address.';
-    final mask = _parseUnicast(subnetMask);
+    final mask = _parseIpv4(subnetMask);
     if (mask == null) return 'Enter a valid IPv4 subnet mask.';
     final maskValue = _toInt(mask);
     if (maskValue == 0 || maskValue == 0xffffffff) return 'Subnet mask is not valid.';
@@ -55,6 +55,12 @@ class NetworkConfigValidator {
       if (!seen.add(canonical)) return 'Primary and secondary DNS addresses must be different.';
     }
     return null;
+  }
+
+  static List<int>? _parseIpv4(String value) {
+    final parsed = InternetAddress.tryParse(value.trim());
+    if (parsed == null || parsed.type != InternetAddressType.IPv4) return null;
+    return parsed.rawAddress;
   }
 
   static List<int>? _parseUnicast(String value) {
