@@ -950,7 +950,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final digestInput = sha256.startChunkedConversion(digestSink);
       var packageLength = 0;
       await for (final chunk in stream) {
-        packageLength += chunk.length;
+        packageLength += chunk.length.toInt();
         if (packageLength > 64 * 1024 * 1024) {
           digestInput.close();
           throw const FormatException('Firmware package exceeds the 64 MiB mobile validation limit.');
