@@ -1236,15 +1236,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                 ].map((e) => _detail(e[0], e[1])),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
+                  FilledButton.icon(onPressed: () {
+                    Navigator.pop(sheetContext);
+                    unawaited(_initializeCamera(d));
+                  }, icon: const Icon(Icons.rocket_launch), label: const Text('Initialize device')),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_refreshDevice(d)); },
                     icon: const Icon(Icons.refresh), label: const Text('Refresh info')),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_rename(d)); },
                     icon: const Icon(Icons.edit), label: const Text('Rename')),
-                  OutlinedButton.icon(onPressed: () async {
-                    final u = Uri(scheme: 'http', host: d.ipAddress);
-                    final launched = await launchUrl(u, mode: LaunchMode.externalApplication);
-                    if (!launched && mounted) _msg('Could not open the camera web interface.');
-                  }, icon: const Icon(Icons.open_in_browser), label: const Text('Open web UI')),
                 ]),
               ]),
               ListView(padding: const EdgeInsets.all(16), children: [
