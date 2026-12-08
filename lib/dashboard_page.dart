@@ -389,7 +389,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     // Prefer a detected web port. Do not infer activation from an open port;
     // this only chooses the browser URL used by the user-guided setup step.
     const webPorts = [443, 80, 8080, 8000];
-    final port = webPorts.where(target.openPorts.contains).firstOrNull;
+    int? port;
+    for (final candidatePort in webPorts) {
+      if (target.openPorts.contains(candidatePort)) {
+        port = candidatePort;
+        break;
+      }
+    }
     final secure = port == 443;
     final uri = Uri(
       scheme: secure ? 'https' : 'http',
