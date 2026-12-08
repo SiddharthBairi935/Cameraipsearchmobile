@@ -2,6 +2,8 @@
 
 ## User workflow
 
+This workflow is available from the selected-device details for each discovered candidate, not only cameras that already expose ONVIF.
+
 1. Discover devices on the selected local IPv4 interface.
 2. Open any discovered device and choose **Initialize device**.
 3. Oxita enriches ONVIF identity when available, then opens the detected camera web endpoint in the operating-system browser.
