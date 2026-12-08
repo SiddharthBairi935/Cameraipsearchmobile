@@ -18,8 +18,10 @@ The desktop app is C++20 / Qt 6 with local SQLite storage. The mobile app is a s
 - Selectable active IPv4 interfaces, subnet scanning, TCP reachability checks, progress and cancellation.
 - Full scan for subnets up to 4,096 hosts; a 256-address window around the selected interface for larger subnets.
 - ONVIF device-information, capabilities, service inventory, network-interface and DNS reads, including HTTP Basic/Digest challenge handling and WS-Security UsernameToken PasswordDigest retry.
-- Local SQLite inventory, search and filters, operation history, CSV export, backup/restore and diagnostics.
-- Guarded ONVIF static-IPv4 and DHCP configuration, with read-back verification. DNS changes are read back using GetDNS; reboot requires explicit confirmation. Platform conflict preflight remains fail-closed; unknown results block static-IP writes.
+- Local SQLite inventory, search and filters, operation history, CSV export, backup/restore and diagnostics. Inventory persistence is incremental/serialized; backup restore checks SQLite integrity, schema version, required columns and device payloads before replacing the live database.
+- Camera initialization opens the camera setup page in the system browser, then runs fresh discovery and matches the same camera by saved serial number, hardware ID or MAC evidence.
+- Native Android/iOS interface bridges report IPv4 prefix information for subnet auto-detection; TCP subnet and reachability probes bind to the selected source address.
+- Guarded ONVIF static-IPv4 and DHCP configuration with fresh serial / hardware ID / MAC identity checks. Static IPv4 read-back verifies address, prefix, DHCP-disabled state, interface token and requested gateway. DNS uses strict unique-unicast validation and explicit GetDNS FromDHCP-mode read-back; reboot requires explicit confirmation.
 - Mobile-native navigation, responsive layouts, dialogs and confirmation flows.
 - Dark Oxita graphite workspace theme, compact device inventory, and a selected-device bottom-sheet inspector with Details, Configure (Device / Network / Storage) and History tabs.
 - Device inventory is the default landing screen; discovery, interface selection, subnet scan and reachability controls are available directly above the list.
@@ -29,9 +31,9 @@ The desktop app is C++20 / Qt 6 with local SQLite storage. The mobile app is a s
 - DHCP and DNS writes now use ONVIF requests with read-back verification; reboot requires explicit confirmation and records request acceptance only.
 - Operation-level compatibility evidence is available in the Maintenance workspace; advertised service categories are not treated as proof of operation support.
 - Factory reset remains disabled to match desktop policy until exact-model/firmware support, authorization and recovery behavior are verified.
-- Mobile includes a sequential bulk static-IPv4 planner and per-camera execution workflow, but execution is intentionally fail-closed: current Android/iOS builds cannot positively establish a clear address using a validated interface-scoped ARP/DAD probe. Do not treat a silent probe as a free address.
+- Mobile includes single and sequential bulk static-IPv4 workflows. Android can report positive interface-scoped reachability evidence as occupied, but Android/iOS public app APIs do not provide a validated ARP duplicate-address-detection result that proves an address Clear. No response remains Unknown and blocks writes; never treat silence as a free address.
 - Desktop uses a resizable side-by-side inventory/inspector. Mobile intentionally uses a touch-friendly bottom-sheet inspector instead.
-- Desktop's native desktop workflows and OS integrations are not copied verbatim into Flutter.
+- Camera initialization opens the setup page in the OS browser, then runs fresh discovery and verifies the same camera by strong identity evidence. Unlike the desktop embedded browser, mobile intentionally does not offer an invalid-TLS-certificate bypass.
 
 Ported classification and discovery are triage features, not vendor certification. TCP-only scans can miss UDP-only devices. Link-local discovery does not cross routers or VLANs.
 

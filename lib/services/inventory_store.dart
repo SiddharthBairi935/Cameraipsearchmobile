@@ -17,6 +17,7 @@ class InventoryStore {
   static const _databaseVersion = 2;
   static const maximumHistoryRecords = 1000;
   Database? _database;
+  Future<void> _writeQueue = Future<void>.value();
 
   Future<Database> get _db async {
     if (_database != null && _database!.isOpen) return _database!;
@@ -66,24 +67,63 @@ class InventoryStore {
     return result;
   }
 
-  Future<void> save(List<CameraDevice> devices) async {
-    final db = await _db;
-    await db.transaction((txn) async {
-      await txn.delete('devices');
-      final batch = txn.batch();
+  /// Reconciles inventory incrementally: unchanged payloads are not rewritten,
+  /// changed devices are upserted, and only keys absent from the new snapshot
+  /// are deleted. Writes are serialized so listener bursts cannot race.
+  Future<void> save(List<CameraDevice> devices) {
+    final next = _writeQueue.then((_) async {
+      final db = await _db;
+      final incoming = <String, String>{};
       for (final device in devices) {
         final key = device.macAddress.isNotEmpty ? device.macAddress : device.id;
         if (key.isEmpty) continue;
-        batch.insert('devices', {'device_key': key, 'payload': jsonEncode(device.toJson()), 'updated_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.replace);
+        incoming[key] = jsonEncode(device.toJson());
       }
-      await batch.commit(noResult: true);
+      await db.transaction((txn) async {
+        final existingRows = await txn.query('devices', columns: const ['device_key', 'payload']);
+        final existing = <String, String>{
+          for (final row in existingRows)
+            row['device_key']! as String: row['payload']! as String,
+        };
+        final batch = txn.batch();
+        for (final entry in incoming.entries) {
+          if (existing[entry.key] == entry.value) continue;
+          batch.insert('devices', {
+            'device_key': entry.key,
+            'payload': entry.value,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final key in existing.keys) {
+          if (!incoming.containsKey(key)) {
+            batch.delete('devices', where: 'device_key = ?', whereArgs: [key]);
+          }
+        }
+        await batch.commit(noResult: true);
+      });
     });
+    _writeQueue = next.catchError((Object _) {});
+    return next;
   }
 
-  Future<void> upsert(CameraDevice device) async => save([
-    ...(await load()).where((d) => (d.macAddress.isNotEmpty ? d.macAddress : d.id) != (device.macAddress.isNotEmpty ? device.macAddress : device.id)),
-    device,
-  ]);
+  Future<void> upsert(CameraDevice device) {
+    final next = _writeQueue.then((_) async {
+      final key = device.macAddress.isNotEmpty ? device.macAddress : device.id;
+      if (key.isEmpty) return;
+      final db = await _db;
+      final payload = jsonEncode(device.toJson());
+      final rows = await db.query('devices', columns: const ['payload'],
+          where: 'device_key = ?', whereArgs: [key], limit: 1);
+      if (rows.isNotEmpty && rows.first['payload'] == payload) return;
+      await db.insert('devices', {
+        'device_key': key,
+        'payload': payload,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    _writeQueue = next.catchError((Object _) {});
+    return next;
+  }
 
   Future<void> delete(CameraDevice device) async {
     final key = device.macAddress.isNotEmpty ? device.macAddress : device.id;
@@ -116,18 +156,24 @@ class InventoryStore {
 
   /// Creates a consistent, standalone SQLite backup after checkpointing WAL.
   Future<void> exportBackup(File destination) async {
+    await _writeQueue;
     final db = await _db;
     await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
     final source = File(db.path);
     await db.close();
     _database = null;
-    await source.copy(destination.path);
-    await _db; // Reopen the live store for continued app use.
+    try {
+      await source.copy(destination.path);
+    } finally {
+      // Never leave the application database closed after a failed copy.
+      await _db;
+    }
   }
 
   /// Validates a mobile inventory backup, retains a pre-restore snapshot, and
   /// rolls back to that snapshot if the restored database fails integrity checks.
   Future<File> restoreBackup(File backup) async {
+    await _writeQueue;
     final validationDb = await openDatabase(
       backup.path,
       readOnly: true,
@@ -145,6 +191,32 @@ class InventoryStore {
       final names = tables.map((row) => row['name']).toSet();
       if (!names.contains('devices') || !names.contains('operation_history')) {
         throw StateError('This file is not a compatible Oxita mobile inventory backup.');
+      }
+      final expectedColumns = <String, Set<String>>{
+        'devices': {'device_key', 'payload', 'updated_at'},
+        'operation_history': {'id', 'occurred_at', 'operation', 'target', 'outcome', 'details'},
+      };
+      for (final entry in expectedColumns.entries) {
+        final columns = await validationDb.rawQuery('PRAGMA table_info(${entry.key})');
+        final actual = columns.map((row) => row['name'] as String).toSet();
+        if (!actual.containsAll(entry.value)) {
+          throw StateError('Backup table ${entry.key} is missing required columns.');
+        }
+      }
+      final versionRows = await validationDb.rawQuery('PRAGMA user_version');
+      final version = versionRows.isEmpty ? 0 : (versionRows.first.values.first as num).toInt();
+      if (version < 1 || version > _databaseVersion) {
+        throw StateError('Backup schema version $version is not supported by this app.');
+      }
+      // Validate row payloads before replacing the live database.
+      final deviceRows = await validationDb.query('devices', columns: const ['device_key', 'payload']);
+      for (final row in deviceRows) {
+        final payload = jsonDecode(row['payload']! as String);
+        if (payload is! Map<String, dynamic> ||
+            (payload['id'] is! String) ||
+            (payload['ipAddress'] is! String)) {
+          throw StateError('Backup contains an invalid device record.');
+        }
       }
     } finally {
       await validationDb.close();
@@ -179,6 +251,7 @@ class InventoryStore {
   }
 
   Future<void> close() async {
+    await _writeQueue;
     await _database?.close();
     _database = null;
   }

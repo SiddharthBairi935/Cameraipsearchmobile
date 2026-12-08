@@ -97,6 +97,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
   String? _lastInventorySnapshot;
+  Timer? _inventorySaveTimer;
 
   @override
   void initState() {
@@ -228,11 +229,19 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void _changed() {
     if (mounted) setState(() {});
     if (loading) return;
-    final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
-    if (snapshot != _lastInventorySnapshot) {
+    // Coalesce bursts of discovery observations into one inventory snapshot.
+    // InventoryStore then upserts only changed records inside a serialized
+    // transaction rather than rewriting the whole database for every packet.
+    _inventorySaveTimer?.cancel();
+    _inventorySaveTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || loading) return;
+      final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
+      if (snapshot == _lastInventorySnapshot) return;
       _lastInventorySnapshot = snapshot;
-      unawaited(store.save(discovery.devices));
-    }
+      unawaited(store.save(discovery.devices).catchError((Object error) {
+        unawaited(diagnostics.log('error', 'Inventory persistence failed: $error'));
+      }));
+    });
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -244,7 +253,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); unawaited(store.close()); search.dispose(); super.dispose(); }
+  void dispose() { _inventorySaveTimer?.cancel(); WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); unawaited(store.close()); search.dispose(); super.dispose(); }
   NetworkInterface? get activeInterface {
     for (final item in interfaces) {
       if (item.name == interfaceName) return item;
@@ -276,17 +285,27 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
+  List<Map<String, dynamic>> _nativeIpv4Addresses() {
+    final raw = nativeInterfaceDetails?['addresses'];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((entry) => Map<String, dynamic>.from(entry)).where((entry) {
+      final address = entry['address'];
+      final prefix = entry['prefixLength'];
+      return address is String && prefix is num && prefix >= 1 && prefix <= 32;
+    }).toList(growable: false);
+  }
+
   String _defaultSubnetCidr() {
     final network = activeInterface;
     if (network == null) return '';
+    final nativeAddresses = _nativeIpv4Addresses();
     for (final address in network.addresses) {
       if (address.type != InternetAddressType.IPv4) continue;
-      try {
-        final dynamic details = address;
-        final prefix = details.prefixLength;
-        if (prefix is int && prefix >= 1 && prefix <= 30) return '${address.address}/$prefix';
-      } on NoSuchMethodError {
-        // Older Dart SDKs do not expose InterfaceAddress.prefixLength.
+      for (final details in nativeAddresses) {
+        if (details['address'] == address.address) {
+          final prefix = (details['prefixLength'] as num).toInt();
+          if (prefix >= 1 && prefix <= 30) return '${address.address}/$prefix';
+        }
       }
     }
     return '';
@@ -294,15 +313,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   String _interfaceAddressSummary(NetworkInterface? network) {
     if (network == null) return 'Select an active IPv4 interface';
+    final nativeAddresses = _nativeIpv4Addresses();
     return network.addresses.map((address) {
       final fields = <String>[address.address];
-      try {
-        final dynamic details = address;
-        fields.add('/${details.prefixLength}');
-        final broadcast = details.broadcast;
-        if (broadcast is InternetAddress) fields.add('broadcast ${broadcast.address}');
-      } on NoSuchMethodError {
-        // Older supported Dart SDKs expose only the interface IP.
+      for (final details in nativeAddresses) {
+        if (details['address'] != address.address) continue;
+        fields.add('/${details['prefixLength']}');
+        final broadcast = details['broadcast'];
+        if (broadcast is String && broadcast.isNotEmpty) fields.add('broadcast $broadcast');
+        break;
       }
       return fields.join(' ');
     }).join(' · ');
@@ -330,6 +349,102 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     } catch (error) {
       _msg('Could not load operation history: $error');
     }
+  }
+
+  bool _sameCameraIdentity(CameraDevice expected, CameraDevice observed) {
+    final serialMatches = expected.serialNumber.trim().isNotEmpty &&
+        observed.serialNumber.trim() == expected.serialNumber.trim();
+    final hardwareMatches = expected.hardwareId.trim().isNotEmpty &&
+        observed.hardwareId.trim() == expected.hardwareId.trim();
+    String normalizeMac(String value) => value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+    final expectedMac = normalizeMac(expected.macAddress);
+    final macMatches = expectedMac.isNotEmpty && normalizeMac(observed.macAddress) == expectedMac;
+    return serialMatches || hardwareMatches || macMatches;
+  }
+
+  Future<void> _initializeCamera(CameraDevice device) async {
+    if (device.serialNumber.trim().isEmpty &&
+        device.hardwareId.trim().isEmpty &&
+        device.macAddress.trim().isEmpty) {
+      _msg('Initialization verification requires a previously recorded serial number, hardware ID or MAC address. Refresh device information first.');
+      await _record('Camera setup', device.ipAddress, 'Blocked',
+          'No strong identity evidence was available before opening setup.');
+      return;
+    }
+    if (discovery.isScanning || discovery.isSubnetScanning) {
+      _msg('Finish the active network scan before starting camera setup verification.');
+      return;
+    }
+    final uri = Uri(scheme: 'http', host: device.ipAddress);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened) {
+      _msg('Could not open the camera setup page.');
+      await _record('Camera setup', device.ipAddress, 'Failed', 'The system browser could not open the camera URL.');
+      return;
+    }
+    await _record('Camera setup opened', device.ipAddress, 'Started',
+        'Opened the camera web interface in the system browser. Setup completion is not inferred.');
+    if (!mounted) return;
+    final completed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Camera setup'),
+        content: Text(
+          'Complete activation or setup in the camera page, then return here. Oxita will run fresh discovery and look for the same camera using its saved identity evidence. Closing this prompt does not mark the camera initialized.\n\nCamera: ${device.ipAddress} · ${device.manufacturer} · ${device.model}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not finished')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Setup complete — verify')),
+        ],
+      ),
+    );
+    if (completed != true || !mounted) {
+      await _record('Camera setup', device.ipAddress, 'Verification pending',
+          'The setup page was closed without requesting identity verification.');
+      return;
+    }
+
+    await discovery.startDiscovery(interfaceName: interfaceName ?? '');
+    for (var attempt = 0; attempt < 60 && discovery.isScanning; attempt++) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (!mounted) return;
+    }
+    if (discovery.isScanning) {
+      await discovery.cancelDiscovery();
+      await _record('Camera setup verification', device.ipAddress, 'Timed out',
+          'Discovery did not finish within the verification window. Setup remains unverified.');
+      _msg('Verification timed out. Run discovery again; setup remains unverified.');
+      return;
+    }
+
+    // Allow ONVIF enrichment to populate serial/hardware identity for cameras
+    // that were rediscovered at a different address.
+    await Future.delayed(const Duration(seconds: 2));
+    final candidates = discovery.devices.where((candidate) =>
+        candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
+    for (final candidate in candidates) {
+      if (!mounted) return;
+      if (_sameCameraIdentity(device, candidate)) continue;
+      try {
+        await discovery.refreshDeviceInfo(candidate);
+      } catch (error) {
+        await diagnostics.log('warning', 'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
+      }
+    }
+    CameraDevice? matched;
+    for (final candidate in discovery.devices) {
+      if (_sameCameraIdentity(device, candidate)) { matched = candidate; break; }
+    }
+    if (matched == null) {
+      await _record('Camera setup verification', device.ipAddress, 'Not verified',
+          'No rediscovered device matched the selected camera by serial number, hardware ID or MAC. Activation remains unverified.');
+      _msg('The selected camera could not be matched after setup. Activation remains unverified.');
+      return;
+    }
+    await discovery.refreshDeviceInfo(matched);
+    await _record('Camera setup verification', matched.ipAddress, 'Identity matched',
+        'Fresh discovery matched the selected camera by strong identity evidence. Activation status is not inferred from closing the setup page.');
+    _msg('Camera identity matched at ${matched.ipAddress}. Review its reported status; activation is not automatically marked complete.');
   }
 
   Future<void> _refreshDevice(CameraDevice device) async {
@@ -400,8 +515,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await discovery.scanSubnet(ip,mask,interfaceName: interfaceName ?? '',onProgress:(done,total,candidates){ if(mounted)setState(()=>subnetProgress='Subnet: $done/$total · $candidates candidates'); });
       if(mounted)setState(()=>subnetProgress='');
     } on FormatException catch(e) {
+      if (mounted) setState(() => subnetProgress = '');
       await _record('Subnet scan', interfaceName ?? '', 'Failed', e.message);
       _msg(e.message);
+    } catch (error) {
+      if (mounted) setState(() => subnetProgress = '');
+      await _record('Subnet scan', interfaceName ?? '', 'Failed', error.toString());
+      _msg('Subnet scan failed: $error');
     }
   }
 
@@ -410,7 +530,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final targets = selected.isEmpty ? visible : discovery.devices.where((d)=>selected.contains(_key(d))).toList();
     if (targets.isEmpty) { _msg('Add or discover devices first.'); return; }
     setState(()=>checking=true);
-    final count = await discovery.checkReachabilityBatch(targets,onProgress:(done,total,d){if(mounted)setState(()=>reachabilityProgress='Reachability: $done/$total · ${d.ipAddress}');});
+    final count = await discovery.checkReachabilityBatch(
+      targets, interfaceName: interfaceName ?? '',
+      onProgress:(done,total,d){if(mounted)setState(()=>reachabilityProgress='Reachability: $done/$total · ${d.ipAddress}');},
+    );
     if(mounted)setState(() { checking=false; reachabilityProgress=''; selected.clear(); });
     _msg('Checked $count device(s).');
   }
@@ -574,9 +697,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (values == null || !mounted) return;
     final fromDhcp = values[0] == 'dhcp';
     final servers = [values[1], values[2]].where((v) => v.isNotEmpty).toList();
-    if (!fromDhcp && (servers.isEmpty || servers.length > 2 ||
-        servers.any((v) { final ip = InternetAddress.tryParse(v); return ip == null || ip.type != InternetAddressType.IPv4; }))) {
-      _msg('Enter one or two valid IPv4 DNS addresses.'); return;
+    if (!fromDhcp) {
+      final validation = NetworkConfigValidator.validateDnsServers(servers);
+      if (validation != null) { _msg(validation); return; }
     }
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Confirm DNS change'),
@@ -645,6 +768,20 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       _msg('Address is already used by a local interface or another inventory device, gateway or DNS server.');
       return;
     }
+    // Single-device writes must use the same fail-closed live conflict policy
+    // as bulk assignment. "Unknown" is not equivalent to "clear".
+    if (proposed != null && proposed.address != d.ipAddress) {
+      final probe = await _probeIpv4Conflict(proposed.address);
+      if (probe.state != IpAddressProbeState.clear) {
+        final reason = probe.state == IpAddressProbeState.conflict
+            ? 'The proposed address is already responding on the selected network.'
+            : 'The app cannot safely determine whether the proposed address is free on this platform.';
+        _msg('$reason Static IP change blocked. ${probe.evidence}');
+        await _record('Static IPv4 preflight', proposed.address, 'Blocked', probe.evidence);
+        return;
+      }
+    }
+    if (!mounted) return;
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
       content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating inventory.'),
@@ -1377,11 +1514,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         )),
         const SizedBox(width: 8),
         Expanded(child: OutlinedButton.icon(
-          onPressed: () async {
-            final uri = Uri(scheme: 'http', host: device.ipAddress);
-            final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-            if (!launched) _msg('Could not open the camera web interface.');          },
-          icon: const Icon(Icons.open_in_browser), label: const Text('Open web UI'),
+          onPressed: () => unawaited(_initializeCamera(device)),
+          icon: const Icon(Icons.open_in_browser), label: const Text('Initialize / open setup'),
         )),
       ]),
       const SizedBox(height: 20),

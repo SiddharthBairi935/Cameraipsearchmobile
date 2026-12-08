@@ -128,6 +128,63 @@ class OnvifDeviceService {
     return updated;
   }
 
+  String _normalizeMac(String value) =>
+      value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+
+  /// Confirms the endpoint still represents the selected physical device.
+  /// An IP address or ONVIF interface token alone is not stable identity.
+  Future<void> _verifyDeviceIdentity(CameraDevice device) async {
+    if (!isSafeEndpoint(device)) {
+      throw const OnvifException('Cannot verify identity through an unsafe ONVIF endpoint.');
+    }
+    final expectedSerial = device.serialNumber.trim();
+    final expectedHardware = device.hardwareId.trim();
+    final expectedMac = _normalizeMac(device.macAddress);
+    if (expectedSerial.isEmpty && expectedHardware.isEmpty && expectedMac.isEmpty) {
+      throw const OnvifException('Sensitive network changes are blocked because this camera has no previously recorded serial, hardware ID or MAC identity to revalidate. Refresh discovery and identity first.');
+    }
+
+    final info = await _post(device, 'GetDeviceInformation');
+    final actualSerial = _text(info, 'SerialNumber').trim();
+    final actualHardware = _text(info, 'HardwareId').trim();
+    var matchedStrongIdentity = false;
+    if (expectedSerial.isNotEmpty) {
+      if (actualSerial.isEmpty || actualSerial != expectedSerial) {
+        throw const OnvifException('Camera serial number changed or was not returned. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+    if (expectedHardware.isNotEmpty) {
+      if (actualHardware.isEmpty || actualHardware != expectedHardware) {
+        throw const OnvifException('Camera hardware ID changed or was not returned. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+
+    if (expectedMac.isNotEmpty) {
+      final network = await _post(device, 'GetNetworkInterfaces');
+      final interfaces = network.descendants.whereType<XmlElement>()
+          .where((e) => e.name.local == 'NetworkInterface' || e.name.local == 'NetworkInterfaces');
+      XmlElement? selected;
+      for (final item in interfaces) {
+        if (device.networkInterfaceToken.isNotEmpty &&
+            (item.getAttribute('token') ?? '') != device.networkInterfaceToken) {
+          continue;
+        }
+        selected = item;
+        break;
+      }
+      final actualMac = _normalizeMac(selected == null ? '' : _text(selected, 'HwAddress'));
+      if (actualMac.isEmpty || actualMac != expectedMac) {
+        throw const OnvifException('Camera MAC address changed or could not be confirmed on the selected ONVIF interface. Sensitive operation was blocked.');
+      }
+      matchedStrongIdentity = true;
+    }
+    if (!matchedStrongIdentity) {
+      throw const OnvifException('Camera identity could not be revalidated. Sensitive operation was blocked.');
+    }
+  }
+
   Future<CameraDevice> _refreshNetworkInterfaces(CameraDevice device) async {
     final response = await _post(device, 'GetNetworkInterfaces');
     final responseElement = _firstElement(response, 'GetNetworkInterfacesResponse');
@@ -218,8 +275,9 @@ class OnvifDeviceService {
     }
     final body = '<tds:InterfaceToken>${_xml(device.networkInterfaceToken)}</tds:InterfaceToken>'
         '<tds:NetworkInterface><tt:IPv4><tt:Enabled>true</tt:Enabled>'
-        '<tt:Config><tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP></tt:Config>'
+        '<tt:DHCP>${enabled ? 'true' : 'false'}</tt:DHCP>'
         '</tt:IPv4></tds:NetworkInterface>';
+    await _verifyDeviceIdentity(device);
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
     if (!const {'true', 'false', '1', '0'}.contains(reboot)) {
@@ -243,10 +301,11 @@ class OnvifDeviceService {
     if (fromDhcp && normalized.isNotEmpty) {
       throw const OnvifException('Do not supply manual DNS servers when selecting DHCP-provided DNS.');
     }
-    if (!fromDhcp && (normalized.isEmpty || normalized.length > 2 ||
-        normalized.any((v) { final ip = InternetAddress.tryParse(v); return ip == null || ip.type != InternetAddressType.IPv4; }))) {
-      throw const OnvifException('Enter one or two valid IPv4 DNS server addresses.');
+    if (!fromDhcp) {
+      final validation = NetworkConfigValidator.validateDnsServers(normalized);
+      if (validation != null) throw OnvifException(validation);
     }
+    await _verifyDeviceIdentity(device);
     final dnsXml = normalized.map((ip) =>
       '<tds:DNSManual><tt:Type>IPv4</tt:Type><tt:IPv4Address>${_xml(ip)}</tt:IPv4Address></tds:DNSManual>').join();
     final body = '<tds:FromDHCP>${fromDhcp ? 'true' : 'false'}</tds:FromDHCP>$dnsXml';
@@ -261,8 +320,10 @@ class OnvifDeviceService {
         .where((e) => e.name.local == 'DNSFromDHCP')
         .map((e) => _text(e, 'IPv4Address')).where((v) => v.isNotEmpty).toList();
     final actual = fromDhcp ? dhcp : manual;
-    final verified = (dhcpState == 'true' || dhcpState == '1') == fromDhcp &&
-        (fromDhcp || normalized.every(actual.contains));
+    final modeVerified = (dhcpState == 'true' || dhcpState == '1')
+        ? fromDhcp
+        : (dhcpState == 'false' || dhcpState == '0') ? !fromDhcp : false;
+    final verified = modeVerified && (fromDhcp || normalized.every(actual.contains));
     if (!verified) throw const OnvifException('Camera accepted the DNS request, but read-back verification did not match. Inventory was not changed.');
     final updated = device.copyWith(
       ipv4DnsServer: actual.isEmpty ? '' : actual.first,
@@ -277,6 +338,7 @@ class OnvifDeviceService {
         !(device.discoverySources.any((source) => source.startsWith('ONVIF')) || device.onvifEndpoint.isNotEmpty)) {
       throw const OnvifException('Reboot requires a verified ONVIF device-service endpoint.');
     }
+    await _verifyDeviceIdentity(device);
     await _post(device, 'SystemReboot');
     return 'Camera accepted the ONVIF reboot request. Connectivity will be interrupted; rediscover the camera after it restarts.';
   }
@@ -291,6 +353,7 @@ class OnvifDeviceService {
           device.onvifEndpoint.isNotEmpty)) {
       throw const OnvifException('Factory reset requires a verified ONVIF device-service endpoint.');
     }
+    await _verifyDeviceIdentity(device);
     await _post(
       device,
       'SetSystemFactoryDefault',
@@ -322,6 +385,7 @@ class OnvifDeviceService {
         '<tds:NetworkInterface><tt:IPv4><tt:Enabled>true</tt:Enabled><tt:DHCP>false</tt:DHCP>'
         '<tt:Manual><tt:Address>${_xml(address.trim())}</tt:Address><tt:PrefixLength>$prefix</tt:PrefixLength>'
         '</tt:Manual></tt:IPv4></tds:NetworkInterface>';
+    await _verifyDeviceIdentity(device);
     final response = await _post(device, 'SetNetworkInterfaces', body: body);
     final reboot = _text(response, 'RebootNeeded').toLowerCase();
     if (reboot != 'true' && reboot != 'false' && reboot != '1' && reboot != '0') {
@@ -333,36 +397,56 @@ class OnvifDeviceService {
 
     final newUri = uri.replace(host: address.trim());
     final verifyDevice = device.copyWith(ipAddress: address.trim(), deviceServiceUrl: newUri.toString());
-    final verify = await _post(verifyDevice, 'GetNetworkInterfaces');
-    final verified = _verifyInterfaceAddress(verify, device.networkInterfaceToken, address.trim());
-    if (!verified) {
-      throw const OnvifException('The camera accepted the request, but the new interface address could not be verified. Inventory was not updated.');
+
+    // Re-read the complete interface profile at the new address. A matching
+    // Address node alone is insufficient: prefix length and DHCP state must
+    // also match before the app reports a successful static configuration.
+    var readBack = await _refreshNetworkInterfaces(verifyDevice);
+    final addressVerified = readBack.ipv4ConfigurationKnown &&
+        readBack.ipv4Address == address.trim() &&
+        readBack.ipv4SubnetMask == subnetMask.trim() &&
+        readBack.ipv4DhcpEnabled == false &&
+        readBack.networkInterfaceToken == device.networkInterfaceToken;
+    if (!addressVerified) {
+      throw const OnvifException('The camera accepted the request, but address, subnet mask, DHCP state or interface identity did not match on read-back. Inventory was not updated.');
     }
 
-    var gatewayApplied = gateway.trim().isEmpty;
+    var gatewayVerified = gateway.trim().isEmpty;
     if (gateway.trim().isNotEmpty) {
       try {
+        // The address change can expose a different host at the new IP.
+        // Revalidate the selected camera again before the second write.
+        await _verifyDeviceIdentity(verifyDevice);
         final gatewayResponse = await _post(verifyDevice, 'SetNetworkDefaultGateway',
             body: '<tds:IPv4Address>${_xml(gateway.trim())}</tds:IPv4Address>');
-        gatewayApplied = _firstElement(gatewayResponse, 'SetNetworkDefaultGatewayResponse') != null;
+        if (_firstElement(gatewayResponse, 'SetNetworkDefaultGatewayResponse') != null) {
+          readBack = await _refreshNetworkInterfaces(verifyDevice);
+          gatewayVerified = readBack.ipv4ConfigurationKnown &&
+              readBack.ipv4Address == address.trim() &&
+              readBack.ipv4SubnetMask == subnetMask.trim() &&
+              readBack.ipv4DhcpEnabled == false &&
+              readBack.ipv4Gateway == gateway.trim();
+        }
       } on OnvifException {
-        gatewayApplied = false;
+        gatewayVerified = false;
       }
     }
-    final updated = verifyDevice.copyWith(
+
+    final updated = readBack.copyWith(
       ipv4Address: address.trim(),
       ipv4SubnetMask: subnetMask.trim(),
-      ipv4Gateway: gatewayApplied && gateway.trim().isNotEmpty ? gateway.trim() : device.ipv4Gateway,
+      ipv4Gateway: gatewayVerified && gateway.trim().isNotEmpty
+          ? gateway.trim() : readBack.ipv4Gateway,
       ipv4DhcpEnabled: false,
       ipv4ConfigurationKnown: true,
       discoverySources: _append(device.discoverySources, 'ONVIF GetNetworkInterfaces'),
     );
     return OnvifWriteResult(
       device: updated,
-      verified: gatewayApplied,
-      message: gatewayApplied
-          ? 'Static IPv4 address verified at ${address.trim()}${gateway.trim().isEmpty ? '' : '; gateway was also applied'}.'
-          : 'The new IP address was verified, but the gateway change was not confirmed. Inventory now records the new IP and retains the previous gateway.',
+      verified: gatewayVerified,
+      message: gatewayVerified
+          ? 'Static IPv4 address, subnet mask and DHCP-disabled state verified at ${address.trim()}${gateway.trim().isEmpty ? '' : '; gateway read-back also matched'}.'
+          : 'Static IPv4 address, subnet mask and DHCP-disabled state were verified, but the requested gateway was not confirmed by read-back. The actual gateway value is retained.',
     );
   }
 
@@ -604,16 +688,6 @@ class OnvifDeviceService {
     return count;
   }
 
-  static bool _verifyInterfaceAddress(XmlDocument doc, String token, String address) {
-    for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'NetworkInterface' || e.name.local == 'NetworkInterfaces')) {
-      if ((item.getAttribute('token') ?? '') != token) continue;
-      final addresses = item.descendants.whereType<XmlElement>()
-          .where((e) => e.name.local == 'Address' || e.name.local == 'IPv4Address')
-          .map((e) => e.innerText.trim());
-      return addresses.contains(address);
-    }
-    return false;
-  }
 }
 
 class OnvifCredentials {

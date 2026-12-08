@@ -10,6 +10,7 @@ CameraDevice device(int port, {bool dhcp = false}) => CameraDevice(
   id: '127.0.0.1', ipAddress: '127.0.0.1',
   deviceServiceUrl: 'http://127.0.0.1:$port/onvif/device_service',
   discoverySources: const ['ONVIF WS-Discovery'],
+  serialNumber: 'test-serial', hardwareId: 'test-hardware',
   networkInterfaceToken: 'if0', ipv4ConfigurationKnown: true,
   ipv4Address: '127.0.0.1', ipv4SubnetMask: '255.0.0.0',
   ipv4DhcpEnabled: dhcp,
@@ -21,8 +22,12 @@ void main() {
     final subscription = server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
-      if (body.contains('SetNetworkInterfaces')) {
+      if (body.contains('GetDeviceInformation')) {
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>test-serial</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+      } else if (body.contains('SetNetworkInterfaces')) {
         expect(body, contains('<tt:DHCP>true</tt:DHCP>'));
+        expect(body, isNot(contains('<tt:Config>')));
+        expect(body, contains('<tt:IPv4><tt:Enabled>true</tt:Enabled><tt:DHCP>true</tt:DHCP></tt:IPv4>'));
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:SetNetworkInterfacesResponse><tds:RebootNeeded>false</tds:RebootNeeded></tds:SetNetworkInterfacesResponse></s:Body></s:Envelope>');
       } else if (body.contains('GetNetworkInterfaces')) {
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:GetNetworkInterfacesResponse><tds:NetworkInterfaces token="if0"><tt:IPv4><tt:Config><tt:DHCP>true</tt:DHCP><tt:FromDHCP><tt:Address>127.0.0.1</tt:Address><tt:PrefixLength>8</tt:PrefixLength></tt:FromDHCP></tt:Config></tt:IPv4></tds:NetworkInterfaces></tds:GetNetworkInterfacesResponse></s:Body></s:Envelope>');
@@ -37,12 +42,37 @@ void main() {
     } finally { await subscription.cancel(); await server.close(force: true); }
   });
 
+  test('blocks DHCP write when fresh camera identity does not match inventory', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var writes = 0;
+    final subscription = server.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
+      if (body.contains('GetDeviceInformation')) {
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>different-camera</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+      } else if (body.contains('SetNetworkInterfaces')) {
+        writes++;
+        request.response.write('<SetNetworkInterfacesResponse/>');
+      }
+      await request.response.close();
+    });
+    try {
+      await expectLater(
+        OnvifDeviceService().setDhcp(device(server.port), enabled: true),
+        throwsA(isA<OnvifException>()),
+      );
+      expect(writes, 0);
+    } finally { await subscription.cancel(); await server.close(force: true); }
+  });
+
   test('manual DNS change is verified using GetDNS read-back', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final subscription = server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
-      if (body.contains('SetDNS')) {
+      if (body.contains('GetDeviceInformation')) {
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>test-serial</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+      } else if (body.contains('SetDNS')) {
         expect(body, contains('<tt:IPv4Address>1.1.1.1</tt:IPv4Address>'));
         request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:SetDNSResponse/></s:Body></s:Envelope>');
       } else if (body.contains('GetDNS')) {
@@ -63,6 +93,12 @@ void main() {
     final subscription = server.listen((request) async {
       calls++;
       final body = await utf8.decoder.bind(request).join();
+      if (body.contains('GetDeviceInformation')) {
+        request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>test-serial</tds:SerialNumber><tds:HardwareId>test-hardware</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+        await request.response.close();
+        return;
+      }
       expect(body, contains('SystemReboot'));
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
       request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:SystemRebootResponse><tds:Message>Rebooting</tds:Message></tds:SystemRebootResponse></s:Body></s:Envelope>');
@@ -71,7 +107,7 @@ void main() {
     try {
       final message = await OnvifDeviceService().reboot(device(server.port));
       expect(message, contains('accepted'));
-      expect(calls, 1);
+      expect(calls, 2); // Fresh identity read, then one reboot write.
     } finally { await subscription.cancel(); await server.close(force: true); }
   });
 

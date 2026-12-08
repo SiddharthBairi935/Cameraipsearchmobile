@@ -22,6 +22,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.net.NetworkInterface
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -46,12 +48,23 @@ class MainActivity : FlutterActivity() {
                     if (networkInterface == null) {
                         result.success(mapOf("available" to false, "name" to requested))
                     } else {
+                        val ipv4Addresses = networkInterface.interfaceAddresses.mapNotNull { entry ->
+                            val address = entry.address as? java.net.Inet4Address ?: return@mapNotNull null
+                            val prefix = entry.networkPrefixLength.toInt()
+                            if (prefix !in 1..32) return@mapNotNull null
+                            mapOf(
+                                "address" to address.hostAddress,
+                                "prefixLength" to prefix,
+                                "broadcast" to (entry.broadcast as? java.net.Inet4Address)?.hostAddress.orEmpty()
+                            )
+                        }
                         result.success(mapOf(
                             "available" to true,
                             "name" to networkInterface.name,
                             "mtu" to runCatching { networkInterface.mtu }.getOrNull(),
                             "isUp" to runCatching { networkInterface.isUp }.getOrDefault(false),
-                            "isLoopback" to runCatching { networkInterface.isLoopback }.getOrDefault(false)
+                            "isLoopback" to runCatching { networkInterface.isLoopback }.getOrDefault(false),
+                            "addresses" to ipv4Addresses
                         ))
                     }
                 } catch (error: Exception) {
@@ -62,55 +75,59 @@ class MainActivity : FlutterActivity() {
             if (call.method == "probeIpv4Conflict") {
                 val targetText = call.argument<String>("address").orEmpty()
                 val interfaceName = call.argument<String>("interfaceName").orEmpty()
-                try {
-                    val octets = targetText.split(".").map { it.toIntOrNull() }
-                    if (octets.size != 4 || octets.any { it == null || it < 0 || it > 255 }) {
-                        result.success(mapOf("state" to "unknown", "evidence" to "A valid IPv4 address is required."))
-                        return@setMethodCallHandler
-                    }
-                    val targetBytes = octets.map { it!!.toByte() }.toByteArray()
-                    val target = java.net.InetAddress.getByAddress(targetBytes) as java.net.Inet4Address
-                    val networkInterface = NetworkInterface.getByName(interfaceName)
-                    if (networkInterface == null || !networkInterface.isUp) {
-                        result.success(mapOf("state" to "unknown", "evidence" to "The selected interface is unavailable or not running."))
-                        return@setMethodCallHandler
-                    }
-                    var attachedSubnet = false
-                    for (entry in networkInterface.interfaceAddresses) {
-                        val local = entry.address as? java.net.Inet4Address ?: continue
-                        val prefix = entry.networkPrefixLength.toInt()
-                        if (prefix !in 1..32) continue
-                        if (target.address.contentEquals(local.address)) {
-                            result.success(mapOf("state" to "conflict", "evidence" to "The proposed address belongs to this phone's selected interface."))
-                            return@setMethodCallHandler
-                        }
-                        val mask = if (prefix == 32) -1 else (-1 shl (32 - prefix))
-                        val targetValue = java.nio.ByteBuffer.wrap(target.address).int
-                        val localValue = java.nio.ByteBuffer.wrap(local.address).int
-                        if ((targetValue and mask) != (localValue and mask)) continue
-                        attachedSubnet = true
-                        if (prefix in 1..30) {
-                            val network = localValue and mask
-                            val broadcast = network or mask.inv()
-                            if (targetValue == network || targetValue == broadcast) {
-                                result.success(mapOf("state" to "unknown", "evidence" to "The target is the subnet network or broadcast address; no probe was sent."))
-                                return@setMethodCallHandler
+                // Interface-scoped reachability is only positive occupancy evidence.
+                // A timeout is never reported as Clear: Android's public app APIs
+                // do not expose a validated ARP duplicate-address-detection socket.
+                Thread {
+                    val outcome: Map<String, String> = try {
+                        val octets = targetText.split(".").map { it.toIntOrNull() }
+                        if (octets.size != 4 || octets.any { it == null || it < 0 || it > 255 }) {
+                            mapOf("state" to "unknown", "evidence" to "A valid IPv4 address is required.")
+                        } else {
+                            val targetBytes = octets.map { it!!.toByte() }.toByteArray()
+                            val target = java.net.InetAddress.getByAddress(targetBytes) as java.net.Inet4Address
+                            val networkInterface = NetworkInterface.getByName(interfaceName)
+                            if (networkInterface == null || !networkInterface.isUp) {
+                                mapOf("state" to "unknown", "evidence" to "The selected interface is unavailable or not running.")
+                            } else {
+                                var attachedSubnet = false
+                                var reservedTarget = false
+                                for (entry in networkInterface.interfaceAddresses) {
+                                    val local = entry.address as? java.net.Inet4Address ?: continue
+                                    val prefix = entry.networkPrefixLength.toInt()
+                                    if (prefix !in 1..32) continue
+                                    if (target.address.contentEquals(local.address)) {
+                                        reservedTarget = true
+                                        break
+                                    }
+                                    val mask = if (prefix == 32) -1 else (-1 shl (32 - prefix))
+                                    val targetValue = java.nio.ByteBuffer.wrap(target.address).int
+                                    val localValue = java.nio.ByteBuffer.wrap(local.address).int
+                                    if ((targetValue and mask) != (localValue and mask)) continue
+                                    attachedSubnet = true
+                                    if (prefix in 1..30) {
+                                        val network = localValue and mask
+                                        val broadcast = network or mask.inv()
+                                        if (targetValue == network || targetValue == broadcast) {
+                                            reservedTarget = true
+                                            break
+                                        }
+                                    }
+                                }
+                                when {
+                                    reservedTarget -> mapOf("state" to "unknown", "evidence" to "Target is the interface address, subnet network or broadcast address.")
+                                    !attachedSubnet -> mapOf("state" to "unknown", "evidence" to "Target is not on a subnet attached to the selected interface.")
+                                    target.isReachable(networkInterface, 1, 1200) ->
+                                        mapOf("state" to "conflict", "evidence" to "An interface-scoped ICMP reachability response was received. Treat the target as occupied; this is not an ARP DAD result.")
+                                    else -> mapOf("state" to "unknown", "evidence" to "No ICMP response. This does not prove the address is free; assignment remains blocked.")
+                                }
                             }
                         }
+                    } catch (error: Exception) {
+                        mapOf("state" to "unknown", "evidence" to "Android reachability probe failed: ${error.message ?: "unknown error"}")
                     }
-                    if (!attachedSubnet) {
-                        result.success(mapOf("state" to "unknown", "evidence" to "Target is not on a subnet attached to the selected interface."))
-                        return@setMethodCallHandler
-                    }
-                    val responsive = target.isReachable(networkInterface, 1, 1200)
-                    if (responsive) {
-                        result.success(mapOf("state" to "conflict", "evidence" to "The target responded to an interface-scoped reachability probe; treat the address as occupied."))
-                    } else {
-                        result.success(mapOf("state" to "unknown", "evidence" to "No response was received. This is not proof that the address is free; assignment remains blocked."))
-                    }
-                } catch (error: Exception) {
-                    result.success(mapOf("state" to "unknown", "evidence" to "Android conflict probe failed: ${error.message ?: "unknown error"}"))
-                }
+                    Handler(Looper.getMainLooper()).post { result.success(outcome) }
+                }.start()
                 return@setMethodCallHandler
             }
             if (call.method == "acquireMulticastLock") {
@@ -287,6 +304,7 @@ if app_delegate.exists():
         var found = false
         var isUp = false
         var isLoopback = false
+        var ipv4Addresses: [[String: Any]] = []
         while let current = cursor {
           let item = current.pointee
           if let interfaceName = item.ifa_name,
@@ -294,7 +312,38 @@ if app_delegate.exists():
             found = true
             isUp = (item.ifa_flags & UInt32(IFF_UP)) != 0
             isLoopback = (item.ifa_flags & UInt32(IFF_LOOPBACK)) != 0
-            break
+            if let addressPointer = item.ifa_addr,
+               Int32(addressPointer.pointee.sa_family) == AF_INET,
+               let maskPointer = item.ifa_netmask {
+              let address = addressPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+              let mask = maskPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+              var addressValue = address.s_addr
+              var maskValue = mask.s_addr
+              var addressBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+              var maskBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+              let addressText = withUnsafePointer(to: &addressValue) {
+                inet_ntop(AF_INET, $0, &addressBuffer, socklen_t(INET_ADDRSTRLEN))
+              }.map { String(cString: $0) } ?? ""
+              _ = withUnsafePointer(to: &maskValue) {
+                inet_ntop(AF_INET, $0, &maskBuffer, socklen_t(INET_ADDRSTRLEN))
+              }
+              let maskHostOrder = UInt32(bigEndian: mask.s_addr)
+              var prefix = 0
+              var zeroSeen = false
+              var contiguous = true
+              for bit in stride(from: 31, through: 0, by: -1) {
+                let isSet = (maskHostOrder & (UInt32(1) << bit)) != 0
+                if isSet {
+                  if zeroSeen { contiguous = false; break }
+                  prefix += 1
+                } else {
+                  zeroSeen = true
+                }
+              }
+              if !addressText.isEmpty && contiguous && prefix > 0 && prefix <= 32 {
+                ipv4Addresses.append(["address": addressText, "prefixLength": prefix])
+              }
+            }
           }
           cursor = item.ifa_next
         }
@@ -304,7 +353,8 @@ if app_delegate.exists():
           "isUp": isUp,
           "isLoopback": isLoopback,
           "mtu": NSNull(),
-          "mtuAvailable": false
+          "mtuAvailable": false,
+          "addresses": ipv4Addresses
         ])
       }
     }

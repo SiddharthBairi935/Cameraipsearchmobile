@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:camera_ip_search_mobile/models/camera_device.dart';
 import 'package:camera_ip_search_mobile/services/inventory_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -63,6 +64,18 @@ void main() {
     expect(rows.single.ipAddress, '192.0.2.10');
     await store.recordOperation(operation: 'Migration', outcome: 'Completed');
     expect(await store.loadHistory(), hasLength(1));
+    await store.close();
+  });
+
+  test('reconciles inventory incrementally and removes only stale keys', () async {
+    final store = InventoryStore(databasePath: '${directory.path}/incremental.sqlite');
+    const first = CameraDevice(id: 'cam-1', ipAddress: '192.0.2.10', userLabel: 'Front');
+    const second = CameraDevice(id: 'cam-2', ipAddress: '192.0.2.11', userLabel: 'Rear');
+    await store.save(const [first, second]);
+    await store.save(const [CameraDevice(id: 'cam-1', ipAddress: '192.0.2.10', userLabel: 'Front updated')]);
+    final loaded = await store.load();
+    expect(loaded, hasLength(1));
+    expect(loaded.single.userLabel, 'Front updated');
     await store.close();
   });
 
