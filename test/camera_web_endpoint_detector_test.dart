@@ -90,6 +90,19 @@ void main() {
       ), isNull);
     });
 
+    test('rejects HTTPS downgrade redirects', () async {
+      final detector = CameraWebEndpointDetector(
+        probe: (uri) async => uri.scheme == 'https'
+            ? reply(Uri(scheme: 'http', host: uri.host, port: 80), 200)
+            : null,
+      );
+
+      expect(await detector.detect(
+        host: '192.168.1.20',
+        observedPorts: const [443],
+      ), isNull);
+    });
+
     test('returns null when no HTTP service responds', () async {
       final detector = CameraWebEndpointDetector(probe: (uri) async => null);
       expect(await detector.detect(host: '192.168.1.20'), isNull);
