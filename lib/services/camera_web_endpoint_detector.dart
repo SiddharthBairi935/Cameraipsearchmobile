@@ -38,16 +38,17 @@ class CameraWebEndpointDetector {
       return null;
     }
 
+    final observed = observedPorts.toSet();
     final ports = <int>{
-      ...observedPorts.where((port) => port >= 1 && port <= 65535),
+      ...observed.where((port) => port >= 1 && port <= 65535),
       ..._commonPorts,
     }.toList()
       ..sort((a, b) {
         final aSecure = a == 443 || a == 8443;
         final bSecure = b == 443 || b == 8443;
         if (aSecure != bSecure) return aSecure ? -1 : 1;
-        final aObserved = observedPorts.contains(a);
-        final bObserved = observedPorts.contains(b);
+        final aObserved = observed.contains(a);
+        final bObserved = observed.contains(b);
         if (aObserved != bObserved) return aObserved ? -1 : 1;
         return _commonPorts.indexOf(a).compareTo(_commonPorts.indexOf(b));
       });
