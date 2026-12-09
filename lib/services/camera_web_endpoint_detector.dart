@@ -20,10 +20,6 @@ class CameraWebEndpointDetector {
 
   final CameraWebHttpProbe _probe;
 
-  static const List<int> _commonPorts = [
-    443, 8443, 80, 8080, 8000, 8899, 8888, 81, 82,
-  ];
-
   Future<CameraWebEndpoint?> detect({
     required String host,
     Iterable<int> observedPorts = const [],
@@ -43,21 +39,16 @@ class CameraWebEndpointDetector {
         .toSet();
     final securePorts = <int>{443, 8443, ...observed};
     final plainPorts = <int>{80, 8080, 8000, 8899, 8888, 81, 82, ...observed};
-    final orderedSecure = [
-      443,
-      8443,
-      ...securePorts.where((port) => port != 443 && port != 8443).toList()..sort(),
-    ];
-    final orderedPlain = [
-      80,
-      8080,
-      8000,
-      8899,
-      8888,
-      81,
-      82,
-      ...plainPorts.where((port) => !const [80, 8080, 8000, 8899, 8888, 81, 82].contains(port)).toList()..sort(),
-    ];
+    final extraSecure = securePorts
+        .where((port) => port != 443 && port != 8443)
+        .toList()
+      ..sort();
+    final extraPlain = plainPorts
+        .where((port) => !const [80, 8080, 8000, 8899, 8888, 81, 82].contains(port))
+        .toList()
+      ..sort();
+    final orderedSecure = [443, 8443, ...extraSecure];
+    final orderedPlain = [80, 8080, 8000, 8899, 8888, 81, 82, ...extraPlain];
     final urls = <Uri>[
       for (final port in orderedSecure)
         Uri(scheme: 'https', host: address.address, port: port == 443 ? null : port),
