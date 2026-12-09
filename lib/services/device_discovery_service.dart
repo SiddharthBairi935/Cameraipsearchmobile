@@ -49,6 +49,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void updateDevice(CameraDevice device) {
     if (_disposed) return;
+    device = device.copyWith(lastSeen: DateTime.now());
     final matched = _matchingKey(device);
     final key = matched ?? (device.macAddress.isNotEmpty ? device.macAddress : device.id);
     if (key.isEmpty) return;
@@ -57,21 +58,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void restoreDevice(CameraDevice device) {
-    if (_disposed) return;
-    final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
-    if (key.isNotEmpty) _devices[key] = device;
-  }
 
-  void replaceInventory(List<CameraDevice> devices) {
-    if (_disposed) return;
-    _devices.clear();
-    for (final device in devices) {
-      final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
-      if (key.isNotEmpty) _devices[key] = device;
-    }
-    notifyListeners();
-  }
 
   void updateReachability(CameraDevice device, String result) {
     if (_disposed) return;
