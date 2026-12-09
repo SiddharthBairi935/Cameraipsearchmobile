@@ -34,6 +34,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   final Set<String> _seenThisRun = {};
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
+  Timer? _refreshTimer;
+  bool _continuousSession = false;
+  bool get isLiveSession => _continuousSession;
   int _sequence = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
   bool _isScanning = false;
   bool _disposed = false;
@@ -44,8 +47,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   bool get isScanning => _isScanning;
   String get status => _status;
 
-  void updateDevice(CameraDevice device) {
+  void updateDevice(CameraDevice device, {DateTime? observedAt}) {
     if (_disposed) return;
+    device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
     final matched = _matchingKey(device);
     final key = matched ?? (device.macAddress.isNotEmpty ? device.macAddress : device.id);
     if (key.isEmpty) return;
@@ -54,21 +58,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void restoreDevice(CameraDevice device) {
-    if (_disposed) return;
-    final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
-    if (key.isNotEmpty) _devices[key] = device;
-  }
 
-  void replaceInventory(List<CameraDevice> devices) {
-    if (_disposed) return;
-    _devices.clear();
-    for (final device in devices) {
-      final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
-      if (key.isNotEmpty) _devices[key] = device;
-    }
-    notifyListeners();
-  }
 
   void updateReachability(CameraDevice device, String result) {
     if (_disposed) return;
@@ -85,15 +75,25 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> startDiscovery({String interfaceName = ''}) async {
+  Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
+    if (!preserveSession) {
+      await cancelDiscovery(notify: false);
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
+    }
     if (!await _ensureLocalNetworkAccess()) {
+      _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       if (!_disposed) _setStatus('Local network permission is required to discover cameras.');
       onOperation?.call('Discovery', interfaceName, 'Failed', 'Local network permission was not granted.');
       return;
     }
     if (_disposed) return;
-    await cancelDiscovery(notify: false);
+    _continuousSession = continuous;
     _selectedInterfaceName = interfaceName;
     final generation = ++_discoveryGeneration;
     _isScanning = true;
@@ -123,6 +123,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
       if (_sockets.isEmpty) {
         _closeSockets();
         _isScanning = false;
+        _continuousSession = false;
+        _devices.clear();
+        _seenThisRun.clear();
+        notifyListeners();
         _setStatus('No usable IPv4 socket could be opened on the active interfaces.');
         onOperation?.call('Discovery', interfaceName, 'Failed', 'No usable IPv4 socket could be opened.');
         return;
@@ -133,11 +137,19 @@ class DeviceDiscoveryService extends ChangeNotifier {
     } on SocketException catch (error) {
       _closeSockets();
       _isScanning = false;
+      _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       _setStatus('Local network discovery failed: ${error.toString()}');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     } catch (error) {
       _closeSockets();
       _isScanning = false;
+      _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       _setStatus('Could not start discovery: $error');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     }
@@ -768,27 +780,62 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
   }
 
+  @visibleForTesting
+  void expireStaleDevices({DateTime? now}) {
+    if (_disposed) return;
+    final currentTime = now ?? DateTime.now();
+    final expired = _devices.entries.where((entry) {
+      final lastSeen = entry.value.lastSeen;
+      return lastSeen == null ||
+          currentTime.difference(lastSeen) > const Duration(seconds: 20);
+    }).map((entry) => entry.key).toList(growable: false);
+    for (final key in expired) {
+      _devices.remove(key);
+    }
+    if (expired.isNotEmpty) notifyListeners();
+  }
+
   void _finishDiscovery() {
     _timeout = null;
     _isScanning = false;
     _closeSockets();
-    final newlyObserved = _seenThisRun.length;
-    _setStatus('Discovery finished. $newlyObserved newly observed device(s); ${_devices.length} device(s) in saved inventory.');
+    expireStaleDevices(now: DateTime.now());
+    _setStatus('Live scan cycle complete. ${_devices.length} device(s) currently responding.');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
-        '$newlyObserved newly observed device(s); ${_devices.length} device(s) in local inventory.');
+        '${_devices.length} live device(s) remain in this session.');
+    notifyListeners();
+    if (_continuousSession && !_disposed) {
+      _refreshTimer?.cancel();
+      _refreshTimer = Timer(const Duration(seconds: 2), () {
+        if (!_disposed && _continuousSession && !_isScanning) {
+          unawaited(startDiscovery(
+            interfaceName: _selectedInterfaceName,
+            continuous: true,
+            preserveSession: true,
+          ));
+        }
+      });
+    }
   }
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
     _discoveryGeneration++;
+    _continuousSession = false;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     _onvif.cancelActive();
     _timeout?.cancel();
     _timeout = null;
     _isScanning = false;
     _closeSockets();
     if (notify) {
-      _setStatus('Discovery cancelled.');
-      onOperation?.call('Discovery', _selectedInterfaceName, 'Cancelled', '${_devices.length} device(s) retained.');
+      final previousCount = _devices.length;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
+      _setStatus('Live scan stopped. $previousCount device(s) cleared from this session.');
+      onOperation?.call('Discovery', _selectedInterfaceName, 'Stopped', '$previousCount live device(s) cleared.');
     }
   }
 
@@ -811,6 +858,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _cancelReachability = true;
     _isScanning = false;
     _isSubnetScanning = false;
+    _continuousSession = false;
+    _refreshTimer?.cancel();
     _discoveryGeneration++;
     _timeout?.cancel();
     _onvif.cancelActive();

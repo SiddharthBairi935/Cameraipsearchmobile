@@ -13,7 +13,6 @@ import 'models/camera_device.dart';
 import 'models/operation_history_entry.dart';
 import 'services/device_discovery_service.dart';
 import 'services/device_classifier.dart';
-import 'services/inventory_store.dart';
 import 'services/diagnostics_service.dart';
 import 'services/onvif_device_service.dart';
 import 'services/network_config_validator.dart';
@@ -82,7 +81,6 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserver {
   late final DeviceDiscoveryService discovery;
-  final store = InventoryStore();
   final diagnostics = DiagnosticsService();
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
@@ -94,12 +92,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   int tab = 1;
   bool loading = true, checking = false, batchRunning = false;
   String batchProgress = '';
-  String databaseIntegrity = 'Checking…';
   String? interfaceName, focusedDeviceKey;
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
-  String? _lastInventorySnapshot;
-  Timer? _inventorySaveTimer;
 
   @override
   void initState() {
@@ -215,47 +210,46 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _load() async {
     try {
-      final saved = await store.load();
-      final integrity = await store.integrityCheck();
-      if (integrity.toLowerCase() != 'ok') throw StateError('SQLite integrity check failed: $integrity');
-      final history = await store.loadHistory();
-      final found = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false, includeLinkLocal: true);
+      final found = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+        includeLinkLocal: true,
+      );
       if (!mounted) return;
-      for (final d in saved) { discovery.restoreDevice(d); }
-      _lastInventorySnapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
-      setState(() { interfaces = found; interfaceName = found.isEmpty ? null : found.first.name; historyEntries = history; databaseIntegrity = integrity; loading = false; });
+      setState(() {
+        interfaces = found;
+        interfaceName = found.isEmpty ? null : found.first.name;
+        loading = false;
+      });
       await _loadNativeInterfaceDetails(interfaceName);
-    } catch (e) { if (mounted) setState(() { loading = false; databaseIntegrity = 'Check failed'; }); _msg('Inventory load failed: $e'); }
+    } catch (error) {
+      if (mounted) setState(() => loading = false);
+      _msg('Could not load network interfaces: $error');
+    }
   }
 
+  // Device observations are session-only. The discovery service owns the
+  // in-memory live set; this listener never writes a snapshot to disk.
   void _changed() {
-    if (mounted) setState(() {});
-    if (loading) return;
-    // Coalesce bursts of discovery observations into one inventory snapshot.
-    // InventoryStore then upserts only changed records inside a serialized
-    // transaction rather than rewriting the whole database for every packet.
-    _inventorySaveTimer?.cancel();
-    _inventorySaveTimer = Timer(const Duration(milliseconds: 250), () {
-      if (!mounted || loading) return;
-      final snapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
-      if (snapshot == _lastInventorySnapshot) return;
-      _lastInventorySnapshot = snapshot;
-      unawaited(store.save(discovery.devices).catchError((Object error) {
-        unawaited(diagnostics.log('error', 'Inventory persistence failed: $error'));
-      }));
-    });
+    if (!mounted) return;
+    final liveKeys = discovery.devices.map(_key).toSet();
+    selected.removeWhere((key) => !liveKeys.contains(key));
+    if (focusedDeviceKey != null && !liveKeys.contains(focusedDeviceKey)) {
+      focusedDeviceKey = null;
+    }
+    setState(() {});
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      if (discovery.isScanning) unawaited(discovery.cancelDiscovery());
+      if (discovery.isScanning || discovery.isLiveSession) unawaited(discovery.cancelDiscovery());
       if (discovery.isSubnetScanning) discovery.cancelSubnetScan();
       if (checking) discovery.cancelReachability();
     }
   }
 
   @override
-  void dispose() { _inventorySaveTimer?.cancel(); WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); unawaited(store.close()); search.dispose(); super.dispose(); }
+  void dispose() { WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); search.dispose(); super.dispose(); }
   NetworkInterface? get activeInterface {
     for (final item in interfaces) {
       if (item.name == interfaceName) return item;
@@ -333,30 +327,35 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void _msg(String text) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))); }
 
   Future<void> _record(String operation, String target, String outcome, String details) async {
-    try {
-      await store.recordOperation(operation: operation, target: target, outcome: outcome, details: details);
-      await diagnostics.log(outcome.toLowerCase() == 'failed' ? 'error' : 'info',
-          '$operation | $target | $outcome | $details');
-      final entries = await store.loadHistory();
-      if (mounted) setState(() => historyEntries = entries);
-    } catch (error) {
-      await diagnostics.log('error', 'Operation history write failed: $error');
+    final entry = OperationHistoryEntry(
+      id: historyEntries.isEmpty ? 1 : historyEntries.first.id + 1,
+      occurredAt: DateTime.now().toUtc(),
+      operation: operation,
+      target: target,
+      outcome: outcome,
+      details: details,
+    );
+    if (mounted) {
+      setState(() {
+        historyEntries.insert(0, entry);
+        if (historyEntries.length > 250) historyEntries.removeLast();
+      });
     }
+    await diagnostics.log(outcome.toLowerCase() == 'failed' ? 'error' : 'info',
+        '$operation | $target | $outcome | $details');
   }
 
   Future<void> _refreshHistory() async {
-    try {
-      final entries = await store.loadHistory();
-      if (mounted) setState(() => historyEntries = entries);
-    } catch (error) {
-      _msg('Could not load operation history: $error');
-    }
+    // Current-session history is already up to date.
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
-    if (discovery.isScanning || discovery.isSubnetScanning) {
-      _msg('Finish the active network scan before starting camera initialization.');
+    if (discovery.isSubnetScanning) {
+      _msg('Finish the active subnet scan before starting camera initialization.');
       return;
+    }
+    if (discovery.isScanning || discovery.isLiveSession) {
+      await discovery.cancelDiscovery();
     }
 
     // Enrich an ONVIF candidate before opening setup. A camera that does not
@@ -430,7 +429,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       return;
     }
 
-    await discovery.startDiscovery(interfaceName: interfaceName ?? '');
+    await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
     for (var attempt = 0; attempt < 60 && discovery.isScanning; attempt++) {
       await Future.delayed(const Duration(milliseconds: 200));
       if (!mounted) return;
@@ -528,7 +527,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }).toList();
 
   Future<void> _discover() async {
-    if (discovery.isScanning) { await discovery.cancelDiscovery(); return; }
+    if (discovery.isScanning || discovery.isLiveSession) { await discovery.cancelDiscovery(); return; }
     await discovery.startDiscovery(interfaceName: interfaceName ?? '');
   }
 
@@ -546,7 +545,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (value == null || !mounted) return;
     try {
       await discovery.addManualDevice(value);
-      await _record('Manual device entry', value, 'Completed', 'Device added to local inventory.');
+      await _record('Manual device entry', value, 'Completed', 'Added to the current live session only.');
     } on FormatException catch(e) {
       await _record('Manual device entry', value, 'Failed', e.message);
       _msg(e.message);
@@ -605,10 +604,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       ...exportDevices.map((d)=>[d.ipAddress,d.userLabel,d.manufacturer,d.model,d.macAddress,d.firmwareVersion,d.activationState,d.discoverySources.join('; '),d.serialNumber,d.hardwareId,d.reachabilityStatus,d.networkSummary,d.capabilities.join('; '),d.openPorts.join('; '),d.ipv4Address,d.ipv4SubnetMask,d.ipv4Gateway,d.ipv4DnsServer,d.ipv4DhcpEnabled.toString(),d.onvifEndpoint,d.deviceServiceUrl])
     ];
     String field(String v)=>'"${v.replaceAll('"','""')}"';
-    final dir=await getTemporaryDirectory(), file=File('${dir.path}/oxita-camera-inventory.csv');
+    final dir=await getTemporaryDirectory(), file=File('${dir.path}/oxita-camera-live-scan.csv');
     await file.writeAsString('\uFEFF${rows.map((r)=>r.map(field).join(',')).join('\r\n')}\r\n',flush:true);
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text:'Oxita camera inventory'));
-    await _record('Inventory export', 'oxita-camera-inventory.csv', 'Prepared', '${exportDevices.length} device row(s) from the complete inventory exported.');
+    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text:'Oxita live camera scan results'));
+    await _record('Live scan export', 'oxita-camera-live-scan.csv', 'Prepared', '${exportDevices.length} device row(s) from the current live scan exported.');
   }
 
   Future<void> _previewStaticIpv4(CameraDevice d) async {
@@ -651,7 +650,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (other.ipv4DnsServer.isNotEmpty) reserved.add(other.ipv4DnsServer);
       }
       if (reserved.contains(proposed.address) && proposed.address != d.ipAddress) {
-        _msg('The proposed address is already reserved by a local interface or another inventory device, gateway or DNS server.');
+        _msg('The proposed address is already reserved by a local interface or another live device, gateway or DNS server.');
         return;
       }
     }
@@ -705,7 +704,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final enabled = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Configure DHCP'),
-      content: Text('Change DHCP to ${device.ipv4DhcpEnabled ? 'disabled' : 'enabled'} on ${device.ipAddress}? The app will read the interface state back before updating inventory. The camera may disconnect if its address changes.'),
+      content: Text('Change DHCP to ${device.ipv4DhcpEnabled ? 'disabled' : 'enabled'} on ${device.ipAddress}? The app will read the interface state back before updating the current live device view. The camera may disconnect if its address changes.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, null), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, !device.ipv4DhcpEnabled), child: const Text('Confirm')),
@@ -714,7 +713,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (enabled == null || !mounted) return;
     try {
       final result = await discovery.setDhcp(device, enabled: enabled);
-      await store.save(discovery.devices);
       await _record('Configure DHCP', device.ipAddress,
           result.verified ? 'Verified' : 'Accepted; verification pending', result.message);
       _msg(result.message);
@@ -764,7 +762,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (confirmed != true || !mounted) return;
     try {
       final result = await discovery.setDns(device, fromDhcp: fromDhcp, servers: servers);
-      await store.save(discovery.devices);
       await _record('Configure DNS', device.ipAddress, 'Verified', result.message); _msg(result.message);
     } on OnvifException catch (error) {
       await _record('Configure DNS', device.ipAddress, 'Failed', error.message); _msg(error.message);
@@ -817,7 +814,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       if (other.ipv4DnsServer.isNotEmpty) reserved.add(other.ipv4DnsServer);
     }
     if (proposed != null && proposed.address != d.ipAddress && reserved.contains(proposed.address)) {
-      _msg('Address is already used by a local interface or another inventory device, gateway or DNS server.');
+      _msg('Address is already used by a local interface or another live device, gateway or DNS server.');
       return;
     }
     // Single-device writes must use the same fail-closed live conflict policy
@@ -836,13 +833,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (!mounted) return;
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
-      content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating inventory.'),
+      content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating the current live device view.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Go back')),
         FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Apply'))]));
     if(ok!=true || !mounted)return;
     try {
       final result=await discovery.applyStaticIpv4(d,address:values[0],subnetMask:values[1],gateway:values[2]);
-      await store.save(discovery.devices);
       await _record('Static IPv4', d.ipAddress, result.verified ? 'Verified' : 'Not verified', result.message);
       _msg(result.message);
     } on OnvifException catch(e) {
@@ -1071,7 +1067,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         final result = await discovery.applyStaticIpv4(
           targetDevice, address: target.proposedAddress, subnetMask: plan.subnetMask,
         );
-        await store.save(discovery.devices);
         if (result.verified) {
           succeeded++;
           await _record('Bulk static IPv4', target.currentAddress, 'Verified', result.message);
@@ -1087,7 +1082,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         await _record('Bulk static IPv4', target.currentAddress, 'Failed', error.toString());
       }
     }
-    await store.save(discovery.devices);
     await _record('Bulk static IPv4 batch', 'Selected cameras', 'Finished',
       '$succeeded verified; $blocked blocked by preflight; $failed failed or partially applied. No automatic rollback is available.');
     if (mounted) {
@@ -1249,11 +1243,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                 _tool(Icons.preview_outlined, 'Preview static IPv4', canConfigure ? 'Validate a proposed address without changing the camera.' : 'Refresh the camera first; a verified interface token is required.', () { Navigator.pop(sheetContext); unawaited(_previewStaticIpv4(d)); }, enabled: canConfigure),
                 _tool(Icons.settings_ethernet, 'Apply static IPv4', canConfigure ? 'Send a guarded ONVIF network change after validation and confirmation.' : 'Unavailable until a verified ONVIF interface profile is available.', () { Navigator.pop(sheetContext); unawaited(_staticIp(d)); }, enabled: canConfigure),
                 const Divider(height: 24),
-                _heading('Storage', 'Local inventory backup and recovery'),
-                _tool(Icons.backup_outlined, 'Back up inventory', 'Export a consistent local SQLite inventory and operation-history backup.', () { Navigator.pop(sheetContext); unawaited(_backupInventory()); }),
-                _tool(Icons.settings_backup_restore, 'Restore inventory', 'Validate the backup and retain a recovery snapshot before replacement.', () { Navigator.pop(sheetContext); unawaited(_restoreInventory()); }),
-                const Text('Mobile backups use the mobile SQLite schema and are not interchangeable with desktop database files.',
-                  style: TextStyle(color: muted, fontSize: 11)),
               ]),
               deviceHistory.isEmpty
                 ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No operations recorded for this device yet.', style: TextStyle(color: muted))))
@@ -1380,9 +1369,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _heading('Quick actions', 'Common field workflows'),
     _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on the selected interface.', () => unawaited(_discover())),
     _tool(Icons.lan, 'Scan subnet', 'Bounded TCP scan. Responding hosts remain unverified candidates.', () => unawaited(_subnet())),
-    _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible inventory.', () => unawaited(_reachability())),
+    _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible live results.', () => unawaited(_reachability())),
     _tool(Icons.add_link, 'Add device manually', 'Add a known camera IP address or hostname.', () => unawaited(_manual())),
-    _tool(Icons.devices_outlined, 'Open device inventory', 'Search, filter, select and inspect discovered devices.', () => setState(() => tab = 1)),
+    _tool(Icons.devices_outlined, 'Open live devices', 'Search, filter, select and inspect currently discovered devices.', () => setState(() => tab = 1)),
   ]);
 
   Widget _devices() => Column(children: [
@@ -1391,11 +1380,11 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       child: Column(children: [
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Network inventory', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text('Live network devices', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text('${visible.length} matching · ${discovery.devices.length} total',
               style: const TextStyle(color: muted, fontSize: 11)),
           ])),
-          IconButton(tooltip: 'Refresh history and inventory', onPressed: () => setState(() {}),
+          IconButton(tooltip: 'Refresh current-session history', onPressed: () => setState(() {}),
             icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'Export CSV', onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.file_download_outlined)),
@@ -1474,7 +1463,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _tool(Icons.lan,discovery.isSubnetScanning?'Cancel subnet scan':'Bounded subnet scan','Probe up to 256 IPv4 hosts; TCP responders remain unverified candidates. $subnetProgress',()=>unawaited(_subnet())),
     _tool(Icons.network_check,checking?'Cancel reachability checks':'Check reachability','Checks selected devices or all visible devices when none selected.',()=>unawaited(_reachability())),
     _tool(Icons.add_link,'Add device manually','Add a known camera IPv4 address.',()=>unawaited(_manual())),
-    _tool(Icons.file_download,'Export inventory CSV','Share filtered inventory with device, network and capability fields.',()=>unawaited(_export())),
+    _tool(Icons.file_download,'Export live scan CSV','Share the current live scan results with device, network and capability fields.',()=>unawaited(_export())),
     _tool(Icons.playlist_add_check,'Batch refresh selected cameras',batchRunning ? batchProgress : 'Sequential ONVIF read-only refresh; unsupported targets are skipped.',()=>unawaited(_batchRefresh())),
     _tool(Icons.route,'Multi-camera IPv4 assignment','Plan, preflight and sequentially apply static addresses to selected cameras. Writes remain blocked unless every live conflict probe positively reports clear.',()=>unawaited(_previewIpAssignmentPlan()),enabled: !batchRunning),
     if (_focusedDevice != null) _tool(Icons.verified_outlined,'Validate firmware package candidate','Check manifest identity and SHA-256 for the selected camera. Does not flash.',()=>unawaited(_validateFirmwareCandidate(_focusedDevice!))),
@@ -1642,7 +1631,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         title: const Text('Review diagnostic export'),
         content: const Text(
           'The support bundle includes OS/app details, local IPv4 interface addresses, recent operation history and redacted rotating logs. '
-          'It excludes the inventory database, camera credentials and ONVIF interface tokens. '
+          'It excludes the persistent device database, camera credentials and ONVIF interface tokens. '
           'Local addresses, camera IPs and activity timestamps may still be sensitive. You will be able to inspect the bundle before sharing.',
         ),
         actions: [
@@ -1653,9 +1642,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
     if (confirmed != true || !mounted) return;
     try {
-      final history = await store.loadHistory(limit: 250);
-      final count = await store.deviceCount();
-      final content = await diagnostics.buildSupportBundle(history: history, deviceCount: count);
+      final content = await diagnostics.buildSupportBundle(history: historyEntries, deviceCount: discovery.devices.length);
       if (!mounted) return;
       final share = await showDialog<bool>(
         context: context,
@@ -1731,73 +1718,25 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     ),
   );
 
-  Future<void> _backupInventory() async {
-    try {
-      final directory = await getTemporaryDirectory();
-      final file = File('${directory.path}/oxita-mobile-inventory-${DateTime.now().toUtc().toIso8601String().replaceAll(':','-')}.db');
-      await store.exportBackup(file);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: 'Oxita Camera IP Search inventory backup'));
-      await _record('Inventory backup', file.uri.pathSegments.last, 'Prepared',
-          'SQLite integrity was checkpointed before the user shared the backup.');
-    } catch (error) {
-      await diagnostics.log('error', 'Inventory backup failed: $error');
-      _msg('Inventory backup failed: $error');
-    }
-  }
-
-  Future<void> _restoreInventory() async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['db', 'sqlite', 'sqlite3'],
-      withData: false,
-    );
-    if (picked == null || picked.files.single.path == null || !mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore inventory backup?'),
-        content: const Text('The current inventory will be replaced. The selected file is integrity-checked first and a recovery snapshot of the current database is retained before restore. Only an Oxita mobile inventory backup is accepted.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Validate and restore')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    try {
-      final recovery = await store.restoreBackup(File(picked.files.single.path!));
-      final restored = await store.load();
-      final history = await store.loadHistory();
-      discovery.replaceInventory(restored);
-      if (!mounted) return;
-      setState(() {
-        historyEntries = history;
-        _lastInventorySnapshot = jsonEncode(discovery.devices.map((d) => d.toJson()).toList());
-      });
-      await _record('Inventory restore', picked.files.single.name, 'Completed',
-          'Pre-restore recovery snapshot retained at ${recovery.path}.');
-      _msg('Inventory restored. A recovery snapshot was retained on this device.');
-    } catch (error) {
-      await diagnostics.log('error', 'Inventory restore failed: $error');
-      _msg('Inventory restore failed: $error');
-    }
-  }
-
-  Widget _settings()=>FutureBuilder<String>(future:store.databasePath,builder:(context,s)=>ListView(padding:const EdgeInsets.all(18),children:[
-    _heading('Application settings','Local inventory and platform information'),
-    Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('LOCAL SQLITE DATABASE',style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800)),
-      const SizedBox(height:8),SelectableText(s.data??'Loading database path…'),
-      TextButton.icon(onPressed:s.hasData?(){unawaited(Clipboard.setData(ClipboardData(text:s.data!)));_msg('Database location copied.');}:null,icon:const Icon(Icons.copy),label:const Text('Copy location')),
-    ]))),
-    _detail('Platform',Platform.operatingSystem),_detail('Active interface',interfaceName??'Not selected'),
-    _detail('Saved devices','${discovery.devices.length}'),_detail('SQLite integrity',databaseIntegrity),_detail('Version','0.3.0'),
-    _tool(Icons.backup,'Back up local inventory','Create a consistent SQLite backup of saved devices and operation history.',()=>unawaited(_backupInventory())),
-    _tool(Icons.settings_backup_restore,'Restore inventory backup','Validate a backup and retain a recovery snapshot before restoring.',()=>unawaited(_restoreInventory())),
-    _tool(Icons.file_download,'Export inventory','Share the current inventory as CSV.',()=>unawaited(_export())),
-    _tool(Icons.key_outlined,'Manage saved camera credentials','View and remove credentials stored in the OS secure vault.',()=>unawaited(_manageSavedCredentials())),
-    const SizedBox(height:12),const Text('iOS multicast/broadcast requires Apple multicast entitlement and physical-device validation. Android local-network permissions are handled by the native bootstrap runner.',style:TextStyle(color:muted,fontSize:12)),
-  ]));
+  Widget _settings() => ListView(
+    padding: const EdgeInsets.all(18),
+    children: [
+      _heading('Application settings', 'Session-only discovery and platform information'),
+      _detail('Platform', Platform.operatingSystem),
+      _detail('Active interface', interfaceName ?? 'Not selected'),
+      _detail('Live devices', '${discovery.devices.length}'),
+      const SizedBox(height: 12),
+      _tool(Icons.key_outlined, 'Manage saved camera credentials',
+        'View and remove credentials stored separately in the OS secure vault.',
+        () => unawaited(_manageSavedCredentials())),
+      const SizedBox(height: 12),
+      const Text('Discovered devices and operation history exist only in this running session. They are not saved to a database or restored after restart.',
+        style: TextStyle(color: muted, fontSize: 12)),
+      const SizedBox(height: 12),
+      const Text('iOS multicast/broadcast requires Apple multicast entitlement and physical-device validation. Android local-network permissions are handled by the native bootstrap runner.',
+        style: TextStyle(color: muted, fontSize: 12)),
+    ],
+  );
 
   @override
   Widget build(BuildContext context)=>Scaffold(
@@ -1810,7 +1749,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     ]),actions:[IconButton(onPressed:()=>unawaited(_help()),icon:const Icon(Icons.help_outline),tooltip:'Help'),IconButton(onPressed:()=>unawaited(_manual()),icon:const Icon(Icons.add_circle_outline),tooltip:'Add device'),IconButton(onPressed:()=>unawaited(_export()),icon:const Icon(Icons.file_download),tooltip:'Export CSV')]),
     body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_history(),_settings()])),
     floatingActionButton:tab<2?FloatingActionButton.extended(onPressed:()=>unawaited(_discover()),backgroundColor:red,foregroundColor:Colors.white,
-      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isScanning?'Stop discovery':'Discover devices')):null,
+      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isLiveSession?'Stop discovery':'Discover devices')):null,
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
       NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
       NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
