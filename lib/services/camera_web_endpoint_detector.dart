@@ -29,7 +29,7 @@ class CameraWebEndpointDetector {
         address.type != InternetAddressType.IPv4 ||
         address.isLoopback ||
         address.isMulticast ||
-        address.isAnyLocal ||
+        address.address == '0.0.0.0' ||
         address.address == '255.255.255.255') {
       return null;
     }
