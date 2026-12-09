@@ -420,7 +420,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (endpoint == null) {
       await _record('Device initialization', target.ipAddress, 'No web endpoint',
           'No validated HTTP(S) setup endpoint responded. The device may still expose standard protocol operations; browser-based activation is unavailable.');
-      _msg('No HTTP(S) setup page responded. The device may still support ONVIF or another documented configuration protocol; initialization has not been completed.');
+      _msg('No HTTP(S) setup page responded. Reopen device details to use any available ONVIF network-management operations; otherwise use the camera manufacturer\'s documented setup method. Initialization remains unverified.');
       return;
     }
     final uri = endpoint.uri;
