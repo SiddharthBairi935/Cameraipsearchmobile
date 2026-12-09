@@ -47,9 +47,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   bool get isScanning => _isScanning;
   String get status => _status;
 
-  void updateDevice(CameraDevice device) {
+  void updateDevice(CameraDevice device, {DateTime? observedAt}) {
     if (_disposed) return;
-    device = device.copyWith(lastSeen: DateTime.now());
+    device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
     final matched = _matchingKey(device);
     final key = matched ?? (device.macAddress.isNotEmpty ? device.macAddress : device.id);
     if (key.isEmpty) return;
@@ -767,18 +767,26 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
   }
 
-  void _finishDiscovery() {
-    _timeout = null;
-    _isScanning = false;
-    _closeSockets();
-    final now = DateTime.now();
+  @visibleForTesting
+  void expireStaleDevices({DateTime? now}) {
+    if (_disposed) return;
+    final currentTime = now ?? DateTime.now();
     final expired = _devices.entries.where((entry) {
       final lastSeen = entry.value.lastSeen;
-      return lastSeen == null || now.difference(lastSeen) > const Duration(seconds: 20);
+      return lastSeen == null ||
+          currentTime.difference(lastSeen) > const Duration(seconds: 20);
     }).map((entry) => entry.key).toList(growable: false);
     for (final key in expired) {
       _devices.remove(key);
     }
+    if (expired.isNotEmpty) notifyListeners();
+  }
+
+  void _finishDiscovery() {
+    _timeout = null;
+    _isScanning = false;
+    _closeSockets();
+    expireStaleDevices(now: DateTime.now());
     _setStatus('Live scan cycle complete. ${_devices.length} device(s) currently responding.');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
         '${_devices.length} live device(s) remain in this session.');
