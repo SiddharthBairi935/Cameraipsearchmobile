@@ -231,7 +231,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   // Device observations are session-only. The discovery service owns the
   // in-memory live set; this listener never writes a snapshot to disk.
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final liveKeys = discovery.devices.map(_key).toSet();
+    selected.removeWhere((key) => !liveKeys.contains(key));
+    if (focusedDeviceKey != null && !liveKeys.contains(focusedDeviceKey)) {
+      focusedDeviceKey = null;
+    }
+    setState(() {});
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
