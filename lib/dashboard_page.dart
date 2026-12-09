@@ -1384,7 +1384,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             Text('${visible.length} matching · ${discovery.devices.length} total',
               style: const TextStyle(color: muted, fontSize: 11)),
           ])),
-          IconButton(tooltip: 'Refresh current live results', onPressed: () => setState(() {}),
+          IconButton(tooltip: 'Refresh current-session history', onPressed: () => setState(() {}),
             icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'Export CSV', onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.file_download_outlined)),
