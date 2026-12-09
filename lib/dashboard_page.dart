@@ -378,6 +378,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final manufacturerIsKnown = expectedManufacturer.isNotEmpty &&
         expectedManufacturer != 'unknown' &&
         expectedManufacturer != 'n/a' &&
+        !expectedManufacturer.contains('unknown') &&
         !expectedManufacturer.contains('unverified');
     return expectedSerial.isNotEmpty &&
         observedSerial == expectedSerial &&
@@ -428,7 +429,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         (target.serialNumber.trim().isNotEmpty &&
             target.manufacturer.trim().isNotEmpty &&
             target.manufacturer.toLowerCase() != 'unknown' &&
-            target.manufacturer.toLowerCase() != 'n/a');
+            target.manufacturer.toLowerCase() != 'n/a' &&
+            !target.manufacturer.toLowerCase().contains('unknown') &&
+            !target.manufacturer.toLowerCase().contains('unverified'));
 
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
