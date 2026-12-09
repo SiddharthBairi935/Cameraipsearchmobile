@@ -344,9 +344,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
-    if (discovery.isScanning || discovery.isSubnetScanning) {
-      _msg('Finish the active network scan before starting camera initialization.');
+    if (discovery.isSubnetScanning) {
+      _msg('Finish the active subnet scan before starting camera initialization.');
       return;
+    }
+    if (discovery.isScanning || discovery.isLiveSession) {
+      await discovery.cancelDiscovery();
     }
 
     // Enrich an ONVIF candidate before opening setup. A camera that does not
