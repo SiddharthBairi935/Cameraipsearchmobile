@@ -21,7 +21,8 @@ void main() {
 
     test('probes observed non-standard HTTP ports', () async {
       final detector = CameraWebEndpointDetector(
-        probe: (uri) async => uri.port == 12345 ? 401 : null,
+        probe: (uri) async =>
+            uri.scheme == 'http' && uri.port == 12345 ? 401 : null,
       );
 
       final endpoint = await detector.detect(
