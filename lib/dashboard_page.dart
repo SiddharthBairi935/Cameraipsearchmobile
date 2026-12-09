@@ -23,6 +23,7 @@ import 'services/batch_operation_service.dart';
 import 'services/firmware_package_validator.dart';
 import 'services/credential_vault.dart';
 import 'services/operation_compatibility.dart';
+import 'services/camera_web_endpoint_detector.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -386,22 +387,20 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       }
     }
 
-    // Prefer a detected web port. Do not infer activation from an open port;
-    // this only chooses the browser URL used by the user-guided setup step.
-    const webPorts = [443, 80, 8080, 8000];
-    int? port;
-    for (final candidatePort in webPorts) {
-      if (target.openPorts.contains(candidatePort)) {
-        port = candidatePort;
-        break;
-      }
-    }
-    final secure = port == 443;
-    final uri = Uri(
-      scheme: secure ? 'https' : 'http',
+    // Probe actual HTTP(S) responses instead of assuming that an open TCP
+    // port serves a browser UI. TLS validation remains enabled and redirects
+    // are not followed by the detector.
+    final endpoint = await CameraWebEndpointDetector().detect(
       host: target.ipAddress,
-      port: port == null || port == (secure ? 443 : 80) ? null : port,
+      observedPorts: target.openPorts,
     );
+    if (endpoint == null) {
+      await _record('Device initialization', target.ipAddress, 'No web endpoint',
+          'No validated HTTP(S) setup endpoint responded. The device may still expose standard protocol operations; browser-based activation is unavailable.');
+      _msg('No HTTP(S) setup page responded. The device may still support ONVIF or another documented configuration protocol; initialization has not been completed.');
+      return;
+    }
+    final uri = endpoint.uri;
     final hasStrongIdentity = target.serialNumber.trim().isNotEmpty ||
         target.hardwareId.trim().isNotEmpty ||
         target.macAddress.trim().isNotEmpty;
@@ -415,7 +414,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
 
     await _record('Device initialization', target.ipAddress, 'Setup opened',
-        'Opened $uri in the system browser. Activation and configuration are not inferred.');
+        'Opened validated HTTP(S) endpoint $uri (HTTP status ${endpoint.statusCode}) in the system browser. Activation and configuration are not inferred.');
     if (!mounted) return;
     final completed = await showDialog<bool>(
       context: context,
