@@ -599,7 +599,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final dir=await getTemporaryDirectory(), file=File('${dir.path}/oxita-camera-live-scan.csv');
     await file.writeAsString('\uFEFF${rows.map((r)=>r.map(field).join(',')).join('\r\n')}\r\n',flush:true);
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text:'Oxita live camera scan results'));
-    await _record('Inventory export', 'oxita-camera-live-scan.csv', 'Prepared', '${exportDevices.length} device row(s) from the current live scan exported.');
+    await _record('Live scan export', 'oxita-camera-live-scan.csv', 'Prepared', '${exportDevices.length} device row(s) from the current live scan exported.');
   }
 
   Future<void> _previewStaticIpv4(CameraDevice d) async {
