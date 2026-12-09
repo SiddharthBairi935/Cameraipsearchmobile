@@ -77,20 +77,19 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
+    if (!preserveSession) {
+      await cancelDiscovery(notify: false);
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
+    }
     if (!await _ensureLocalNetworkAccess()) {
+      _continuousSession = false;
       if (!_disposed) _setStatus('Local network permission is required to discover cameras.');
       onOperation?.call('Discovery', interfaceName, 'Failed', 'Local network permission was not granted.');
       return;
     }
     if (_disposed) return;
-    if (!preserveSession) {
-      await cancelDiscovery(notify: false);
-    }
-    if (!preserveSession) {
-      _devices.clear();
-      _seenThisRun.clear();
-      notifyListeners();
-    }
     _continuousSession = continuous;
     _selectedInterfaceName = interfaceName;
     final generation = ++_discoveryGeneration;
@@ -122,6 +121,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
         _closeSockets();
         _isScanning = false;
         _continuousSession = false;
+        _devices.clear();
+        _seenThisRun.clear();
+        notifyListeners();
         _setStatus('No usable IPv4 socket could be opened on the active interfaces.');
         onOperation?.call('Discovery', interfaceName, 'Failed', 'No usable IPv4 socket could be opened.');
         return;
@@ -133,12 +135,18 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _closeSockets();
       _isScanning = false;
       _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       _setStatus('Local network discovery failed: ${error.toString()}');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     } catch (error) {
       _closeSockets();
       _isScanning = false;
       _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       _setStatus('Could not start discovery: $error');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     }
