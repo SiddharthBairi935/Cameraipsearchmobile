@@ -236,7 +236,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      if (discovery.isScanning) unawaited(discovery.cancelDiscovery());
+      if (discovery.isScanning || discovery.isLiveSession) unawaited(discovery.cancelDiscovery());
       if (discovery.isSubnetScanning) discovery.cancelSubnetScan();
       if (checking) discovery.cancelReachability();
     }
