@@ -85,6 +85,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     if (!await _ensureLocalNetworkAccess()) {
       _continuousSession = false;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
       if (!_disposed) _setStatus('Local network permission is required to discover cameras.');
       onOperation?.call('Discovery', interfaceName, 'Failed', 'Local network permission was not granted.');
       return;
