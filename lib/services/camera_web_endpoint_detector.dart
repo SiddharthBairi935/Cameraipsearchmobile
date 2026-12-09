@@ -1,6 +1,16 @@
 import 'dart:io';
 
-typedef CameraWebHttpProbe = Future<int?> Function(Uri uri);
+class CameraWebProbeResponse {
+  const CameraWebProbeResponse({
+    required this.uri,
+    required this.statusCode,
+  });
+
+  final Uri uri;
+  final int statusCode;
+}
+
+typedef CameraWebHttpProbe = Future<CameraWebProbeResponse?> Function(Uri uri);
 
 class CameraWebEndpoint {
   const CameraWebEndpoint({required this.uri, required this.statusCode});
@@ -11,10 +21,9 @@ class CameraWebEndpoint {
 
 /// Finds a real HTTP(S) service on a discovered camera.
 ///
-/// This deliberately uses the platform TLS trust store and never accepts
-/// invalid certificates. Redirect responses are rejected because the mobile
-/// app hands the page to the system browser, whose navigation cannot be
-/// constrained to the selected camera host.
+/// Uses the platform TLS trust store and never accepts invalid certificates.
+/// Redirects are followed manually only when they remain on the selected
+/// camera host; cross-host redirects are rejected before opening the browser.
 class CameraWebEndpointDetector {
   CameraWebEndpointDetector({CameraWebHttpProbe? probe})
       : _probe = probe ?? _probeHttp;
@@ -57,30 +66,31 @@ class CameraWebEndpointDetector {
         Uri(scheme: 'http', host: address.address, port: port == 80 ? null : port),
     ];
 
-    final probes = await Future.wait(urls.map((uri) async {
-      final status = await _probe(uri);
-      // Do not hand a redirect to the system browser: it could navigate to a
-      // different host outside the app's same-camera navigation boundary.
-      return status == null || status < 200 || status >= 600 ||
-              (status >= 300 && status < 400)
-          ? null
-          : CameraWebEndpoint(uri: uri, statusCode: status);
-    }));
-
-    // Prefer a validated HTTPS endpoint. A response status (including 401,
-    // 403 or 404) proves an HTTP server answered; it does not prove activation.
-    for (final endpoint in probes) {
-      if (endpoint != null) return endpoint;
+    final probes = await Future.wait(urls.map(_probe));
+    for (final response in probes) {
+      if (response == null ||
+          response.statusCode < 200 ||
+          response.statusCode >= 600 ||
+          (response.statusCode >= 300 && response.statusCode < 400) ||
+          response.uri.host.toLowerCase() != address.address.toLowerCase() ||
+          (response.uri.scheme != 'http' && response.uri.scheme != 'https') ||
+          response.uri.userInfo.isNotEmpty) {
+        continue;
+      }
+      return CameraWebEndpoint(
+        uri: response.uri,
+        statusCode: response.statusCode,
+      );
     }
     return null;
   }
 
-  static Future<int?> _probeHttp(Uri uri) async {
+  static Future<CameraWebProbeResponse?> _probeHttp(Uri initialUri) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 1400)
       ..idleTimeout = const Duration(seconds: 1);
     try {
-      Future<int?> send(String method) async {
+      Future<_CameraHttpResponse?> send(Uri uri, String method) async {
         final request = await client.openUrl(method, uri)
             .timeout(const Duration(milliseconds: 1800));
         request.followRedirects = false;
@@ -91,15 +101,41 @@ class CameraWebEndpointDetector {
         }
         final response = await request.close()
             .timeout(const Duration(milliseconds: 1800));
-        return response.statusCode;
+        return _CameraHttpResponse(
+          response.statusCode,
+          response.headers.value(HttpHeaders.locationHeader),
+        );
       }
 
-      var status = await send('HEAD');
-      if (status == HttpStatus.methodNotAllowed ||
-          status == HttpStatus.notImplemented) {
-        status = await send('GET');
+      var current = initialUri;
+      for (var redirect = 0; redirect <= 4; redirect++) {
+        var response = await send(current, 'HEAD');
+        if (response == null) return null;
+        if (response.statusCode == HttpStatus.methodNotAllowed ||
+            response.statusCode == HttpStatus.notImplemented) {
+          response = await send(current, 'GET');
+          if (response == null) return null;
+        }
+
+        final status = response.statusCode;
+        if (status >= 300 && status < 400) {
+          final location = response.location;
+          if (location == null || location.trim().isEmpty || redirect == 4) {
+            return null;
+          }
+          final next = current.resolve(location);
+          if ((next.scheme != 'http' && next.scheme != 'https') ||
+              next.host.toLowerCase() != initialUri.host.toLowerCase() ||
+              next.userInfo.isNotEmpty ||
+              next.hasFragment) {
+            return null;
+          }
+          current = next;
+          continue;
+        }
+        return CameraWebProbeResponse(uri: current, statusCode: status);
       }
-      return status;
+      return null;
     } catch (_) {
       // Includes connection failures and untrusted/invalid TLS certificates.
       // The app must not weaken TLS validation to make a camera page load.
@@ -108,4 +144,11 @@ class CameraWebEndpointDetector {
       client.close(force: true);
     }
   }
+}
+
+class _CameraHttpResponse {
+  const _CameraHttpResponse(this.statusCode, this.location);
+
+  final int statusCode;
+  final String? location;
 }
