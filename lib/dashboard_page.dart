@@ -537,7 +537,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (value == null || !mounted) return;
     try {
       await discovery.addManualDevice(value);
-      await _record('Manual device entry', value, 'Completed', 'Device added to local inventory.');
+      await _record('Manual device entry', value, 'Completed', 'Added to the current live session only.');
     } on FormatException catch(e) {
       await _record('Manual device entry', value, 'Failed', e.message);
       _msg(e.message);
@@ -596,10 +596,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       ...exportDevices.map((d)=>[d.ipAddress,d.userLabel,d.manufacturer,d.model,d.macAddress,d.firmwareVersion,d.activationState,d.discoverySources.join('; '),d.serialNumber,d.hardwareId,d.reachabilityStatus,d.networkSummary,d.capabilities.join('; '),d.openPorts.join('; '),d.ipv4Address,d.ipv4SubnetMask,d.ipv4Gateway,d.ipv4DnsServer,d.ipv4DhcpEnabled.toString(),d.onvifEndpoint,d.deviceServiceUrl])
     ];
     String field(String v)=>'"${v.replaceAll('"','""')}"';
-    final dir=await getTemporaryDirectory(), file=File('${dir.path}/oxita-camera-inventory.csv');
+    final dir=await getTemporaryDirectory(), file=File('${dir.path}/oxita-camera-live-scan.csv');
     await file.writeAsString('\uFEFF${rows.map((r)=>r.map(field).join(',')).join('\r\n')}\r\n',flush:true);
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text:'Oxita camera inventory'));
-    await _record('Inventory export', 'oxita-camera-inventory.csv', 'Prepared', '${exportDevices.length} device row(s) from the complete inventory exported.');
+    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text:'Oxita live camera scan results'));
+    await _record('Inventory export', 'oxita-camera-live-scan.csv', 'Prepared', '${exportDevices.length} device row(s) from the current live scan exported.');
   }
 
   Future<void> _previewStaticIpv4(CameraDevice d) async {
@@ -642,7 +642,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (other.ipv4DnsServer.isNotEmpty) reserved.add(other.ipv4DnsServer);
       }
       if (reserved.contains(proposed.address) && proposed.address != d.ipAddress) {
-        _msg('The proposed address is already reserved by a local interface or another inventory device, gateway or DNS server.');
+        _msg('The proposed address is already reserved by a local interface or another live device, gateway or DNS server.');
         return;
       }
     }
@@ -696,7 +696,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final enabled = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Configure DHCP'),
-      content: Text('Change DHCP to ${device.ipv4DhcpEnabled ? 'disabled' : 'enabled'} on ${device.ipAddress}? The app will read the interface state back before updating inventory. The camera may disconnect if its address changes.'),
+      content: Text('Change DHCP to ${device.ipv4DhcpEnabled ? 'disabled' : 'enabled'} on ${device.ipAddress}? The app will read the interface state back before updating the current live device view. The camera may disconnect if its address changes.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, null), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, !device.ipv4DhcpEnabled), child: const Text('Confirm')),
@@ -806,7 +806,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       if (other.ipv4DnsServer.isNotEmpty) reserved.add(other.ipv4DnsServer);
     }
     if (proposed != null && proposed.address != d.ipAddress && reserved.contains(proposed.address)) {
-      _msg('Address is already used by a local interface or another inventory device, gateway or DNS server.');
+      _msg('Address is already used by a local interface or another live device, gateway or DNS server.');
       return;
     }
     // Single-device writes must use the same fail-closed live conflict policy
@@ -825,7 +825,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (!mounted) return;
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
-      content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating inventory.'),
+      content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating the current live device view.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Go back')),
         FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Apply'))]));
     if(ok!=true || !mounted)return;
@@ -1361,9 +1361,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _heading('Quick actions', 'Common field workflows'),
     _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on the selected interface.', () => unawaited(_discover())),
     _tool(Icons.lan, 'Scan subnet', 'Bounded TCP scan. Responding hosts remain unverified candidates.', () => unawaited(_subnet())),
-    _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible inventory.', () => unawaited(_reachability())),
+    _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible live results.', () => unawaited(_reachability())),
     _tool(Icons.add_link, 'Add device manually', 'Add a known camera IP address or hostname.', () => unawaited(_manual())),
-    _tool(Icons.devices_outlined, 'Open device inventory', 'Search, filter, select and inspect discovered devices.', () => setState(() => tab = 1)),
+    _tool(Icons.devices_outlined, 'Open live devices', 'Search, filter, select and inspect currently discovered devices.', () => setState(() => tab = 1)),
   ]);
 
   Widget _devices() => Column(children: [
@@ -1372,11 +1372,11 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       child: Column(children: [
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Network inventory', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Text('Live network devices', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text('${visible.length} matching · ${discovery.devices.length} total',
               style: const TextStyle(color: muted, fontSize: 11)),
           ])),
-          IconButton(tooltip: 'Refresh history and inventory', onPressed: () => setState(() {}),
+          IconButton(tooltip: 'Refresh current live results', onPressed: () => setState(() {}),
             icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'Export CSV', onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.file_download_outlined)),
@@ -1455,7 +1455,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _tool(Icons.lan,discovery.isSubnetScanning?'Cancel subnet scan':'Bounded subnet scan','Probe up to 256 IPv4 hosts; TCP responders remain unverified candidates. $subnetProgress',()=>unawaited(_subnet())),
     _tool(Icons.network_check,checking?'Cancel reachability checks':'Check reachability','Checks selected devices or all visible devices when none selected.',()=>unawaited(_reachability())),
     _tool(Icons.add_link,'Add device manually','Add a known camera IPv4 address.',()=>unawaited(_manual())),
-    _tool(Icons.file_download,'Export inventory CSV','Share filtered inventory with device, network and capability fields.',()=>unawaited(_export())),
+    _tool(Icons.file_download,'Export live scan CSV','Share the current live scan results with device, network and capability fields.',()=>unawaited(_export())),
     _tool(Icons.playlist_add_check,'Batch refresh selected cameras',batchRunning ? batchProgress : 'Sequential ONVIF read-only refresh; unsupported targets are skipped.',()=>unawaited(_batchRefresh())),
     _tool(Icons.route,'Multi-camera IPv4 assignment','Plan, preflight and sequentially apply static addresses to selected cameras. Writes remain blocked unless every live conflict probe positively reports clear.',()=>unawaited(_previewIpAssignmentPlan()),enabled: !batchRunning),
     if (_focusedDevice != null) _tool(Icons.verified_outlined,'Validate firmware package candidate','Check manifest identity and SHA-256 for the selected camera. Does not flash.',()=>unawaited(_validateFirmwareCandidate(_focusedDevice!))),
@@ -1623,7 +1623,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         title: const Text('Review diagnostic export'),
         content: const Text(
           'The support bundle includes OS/app details, local IPv4 interface addresses, recent operation history and redacted rotating logs. '
-          'It excludes the inventory database, camera credentials and ONVIF interface tokens. '
+          'It excludes the persistent device database, camera credentials and ONVIF interface tokens. '
           'Local addresses, camera IPs and activity timestamps may still be sensitive. You will be able to inspect the bundle before sharing.',
         ),
         actions: [
