@@ -131,32 +131,33 @@ class OnvifDeviceService {
   String _normalizeMac(String value) =>
       value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
 
-  /// Confirms the endpoint still represents the selected physical device.
-  /// An IP address or ONVIF interface token alone is not stable identity.
+  /// Revalidates the selected physical device before sensitive operations.
+  /// Only a matching MAC, or serial number paired with a known manufacturer,
+  /// is accepted. Hardware IDs, IP addresses and interface tokens alone are
+  /// not sufficiently stable identifiers.
   Future<void> _verifyDeviceIdentity(CameraDevice device) async {
     if (!isSafeEndpoint(device)) {
       throw const OnvifException('Cannot verify identity through an unsafe ONVIF endpoint.');
     }
     final expectedSerial = device.serialNumber.trim();
-    final expectedHardware = device.hardwareId.trim();
+    final expectedManufacturer = device.manufacturer.trim();
     final expectedMac = _normalizeMac(device.macAddress);
-    if (expectedSerial.isEmpty && expectedHardware.isEmpty && expectedMac.isEmpty) {
-      throw const OnvifException('Sensitive network changes are blocked because this camera has no previously recorded serial, hardware ID or MAC identity to revalidate. Refresh discovery and identity first.');
+    final knownManufacturer = expectedManufacturer.isNotEmpty &&
+        !const {'unknown', 'n/a', 'unverified'}.contains(expectedManufacturer.toLowerCase());
+    final canMatchSerial = expectedSerial.isNotEmpty && knownManufacturer;
+    if (expectedMac.isEmpty && !canMatchSerial) {
+      throw const OnvifException('Sensitive network changes are blocked because no stable MAC address or serial-number/manufacturer identity was recorded. Refresh device information first.');
     }
 
     final info = await _post(device, 'GetDeviceInformation');
-    final actualSerial = _text(info, 'SerialNumber').trim();
-    final actualHardware = _text(info, 'HardwareId').trim();
     var matchedStrongIdentity = false;
-    if (expectedSerial.isNotEmpty) {
-      if (actualSerial.isEmpty || actualSerial != expectedSerial) {
-        throw const OnvifException('Camera serial number changed or was not returned. Sensitive operation was blocked.');
-      }
-      matchedStrongIdentity = true;
-    }
-    if (expectedHardware.isNotEmpty) {
-      if (actualHardware.isEmpty || actualHardware != expectedHardware) {
-        throw const OnvifException('Camera hardware ID changed or was not returned. Sensitive operation was blocked.');
+    if (canMatchSerial) {
+      final actualSerial = _text(info, 'SerialNumber').trim();
+      final actualManufacturer = _text(info, 'Manufacturer').trim();
+      if (actualSerial != expectedSerial ||
+          actualManufacturer.isEmpty ||
+          actualManufacturer.toLowerCase() != expectedManufacturer.toLowerCase()) {
+        throw const OnvifException('Camera serial number and manufacturer did not both match the saved identity. Sensitive operation was blocked.');
       }
       matchedStrongIdentity = true;
     }
@@ -165,18 +166,20 @@ class OnvifDeviceService {
       final network = await _post(device, 'GetNetworkInterfaces');
       final interfaces = network.descendants.whereType<XmlElement>()
           .where((e) => e.name.local == 'NetworkInterface' || e.name.local == 'NetworkInterfaces');
-      XmlElement? selected;
+      var macMatched = false;
       for (final item in interfaces) {
         if (device.networkInterfaceToken.isNotEmpty &&
             (item.getAttribute('token') ?? '') != device.networkInterfaceToken) {
           continue;
         }
-        selected = item;
-        break;
+        final actualMac = _normalizeMac(_text(item, 'HwAddress'));
+        if (actualMac == expectedMac) {
+          macMatched = true;
+          break;
+        }
       }
-      final actualMac = _normalizeMac(selected == null ? '' : _text(selected, 'HwAddress'));
-      if (actualMac.isEmpty || actualMac != expectedMac) {
-        throw const OnvifException('Camera MAC address changed or could not be confirmed on the selected ONVIF interface. Sensitive operation was blocked.');
+      if (!macMatched) {
+        throw const OnvifException('Camera MAC address could not be confirmed on the selected ONVIF interface. Sensitive operation was blocked.');
       }
       matchedStrongIdentity = true;
     }
