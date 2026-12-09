@@ -353,14 +353,36 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   bool _sameCameraIdentity(CameraDevice expected, CameraDevice observed) {
-    final serialMatches = expected.serialNumber.trim().isNotEmpty &&
-        observed.serialNumber.trim() == expected.serialNumber.trim();
-    final hardwareMatches = expected.hardwareId.trim().isNotEmpty &&
-        observed.hardwareId.trim() == expected.hardwareId.trim();
-    String normalizeMac(String value) => value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+    String normalizeMac(String value) =>
+        value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
     final expectedMac = normalizeMac(expected.macAddress);
-    final macMatches = expectedMac.isNotEmpty && normalizeMac(observed.macAddress) == expectedMac;
-    return serialMatches || hardwareMatches || macMatches;
+    final observedMac = normalizeMac(observed.macAddress);
+    if (expectedMac.isNotEmpty && observedMac.isNotEmpty &&
+        expectedMac != observedMac) {
+      return false;
+    }
+    if (expectedMac.isNotEmpty && expectedMac == observedMac) return true;
+
+    final expectedEndpoint = expected.onvifEndpoint.trim();
+    final observedEndpoint = observed.onvifEndpoint.trim();
+    if (expectedEndpoint.isNotEmpty &&
+        observedEndpoint.isNotEmpty &&
+        expectedEndpoint == observedEndpoint) {
+      return true;
+    }
+
+    final expectedSerial = expected.serialNumber.trim();
+    final observedSerial = observed.serialNumber.trim();
+    final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
+    final observedManufacturer = observed.manufacturer.trim().toLowerCase();
+    final manufacturerIsKnown = expectedManufacturer.isNotEmpty &&
+        expectedManufacturer != 'unknown' &&
+        expectedManufacturer != 'n/a' &&
+        !expectedManufacturer.contains('unverified');
+    return expectedSerial.isNotEmpty &&
+        observedSerial == expectedSerial &&
+        manufacturerIsKnown &&
+        observedManufacturer == expectedManufacturer;
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
@@ -401,9 +423,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       return;
     }
     final uri = endpoint.uri;
-    final hasStrongIdentity = target.serialNumber.trim().isNotEmpty ||
-        target.hardwareId.trim().isNotEmpty ||
-        target.macAddress.trim().isNotEmpty;
+    final hasStrongIdentity = target.macAddress.trim().isNotEmpty ||
+        target.onvifEndpoint.trim().isNotEmpty ||
+        (target.serialNumber.trim().isNotEmpty &&
+            target.manufacturer.trim().isNotEmpty &&
+            target.manufacturer.toLowerCase() != 'unknown' &&
+            target.manufacturer.toLowerCase() != 'n/a');
 
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
@@ -425,8 +450,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           'Device: ${target.ipAddress} · ${target.manufacturer} · ${target.model}\n'
           'Setup page: $uri\n\n'
           '${hasStrongIdentity
-              ? 'Oxita will rediscover the camera and match its serial number, hardware ID or MAC address.'
-              : 'This device has no recorded serial number, hardware ID or MAC address yet. Oxita can check whether the IP responds again, but cannot prove it is the same physical camera if its address changes.'}',
+              ? 'Oxita will rediscover the camera and match its MAC address, stable ONVIF endpoint, or serial number together with manufacturer.'
+              : 'This device has no stable MAC address, ONVIF endpoint, or serial-number/manufacturer pair yet. Oxita can check whether the IP responds again, but cannot prove it is the same physical camera if its address changes.'}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
@@ -492,7 +517,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (matched == null) {
       await _record('Device initialization verification', target.ipAddress, 'Not verified',
           hasStrongIdentity
-              ? 'No rediscovered device matched the selected camera by serial number, hardware ID or MAC.'
+              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer.'
               : 'The IP did not reappear after setup; no strong identity evidence was available.');
       _msg('The camera could not be verified after setup. Initialization remains unverified.');
       return;
@@ -507,7 +532,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
 
     await _record('Device initialization verification', matched.ipAddress, 'Identity matched',
-        'Fresh discovery matched the selected camera by serial number, hardware ID or MAC. Activation status is not inferred from identity alone.');
+        'Fresh discovery matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer. Activation status is not inferred from identity alone.');
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
   }
 
