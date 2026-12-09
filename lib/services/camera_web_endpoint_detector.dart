@@ -12,8 +12,9 @@ class CameraWebEndpoint {
 /// Finds a real HTTP(S) service on a discovered camera.
 ///
 /// This deliberately uses the platform TLS trust store and never accepts
-/// invalid certificates. Redirects are not followed, so a camera cannot send
-/// the probe to another host or network.
+/// invalid certificates. Redirect responses are rejected because the mobile
+/// app hands the page to the system browser, whose navigation cannot be
+/// constrained to the selected camera host.
 class CameraWebEndpointDetector {
   CameraWebEndpointDetector({CameraWebHttpProbe? probe})
       : _probe = probe ?? _probeHttp;
@@ -58,7 +59,10 @@ class CameraWebEndpointDetector {
 
     final probes = await Future.wait(urls.map((uri) async {
       final status = await _probe(uri);
-      return status == null
+      // Do not hand a redirect to the system browser: it could navigate to a
+      // different host outside the app's same-camera navigation boundary.
+      return status == null || status < 200 || status >= 600 ||
+              (status >= 300 && status < 400)
           ? null
           : CameraWebEndpoint(uri: uri, statusCode: status);
     }));
