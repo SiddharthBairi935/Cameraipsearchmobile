@@ -411,8 +411,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
 
     // Probe actual HTTP(S) responses instead of assuming that an open TCP
-    // port serves a browser UI. TLS validation remains enabled and redirects
-    // are not followed by the detector.
+    // port serves a browser UI. TLS validation remains enabled; redirects
+    // are resolved only when they stay on this camera host (without downgrade).
     final endpoint = await CameraWebEndpointDetector().detect(
       host: target.ipAddress,
       observedPorts: target.openPorts,
@@ -529,7 +529,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     await discovery.refreshDeviceInfo(matched);
     if (!hasStrongIdentity) {
       await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
-          'The same IP responded on the selected interface, but no serial number, hardware ID or MAC was available. Physical identity and activation remain unverified.');
+          'The same IP responded on the selected interface, but no stable MAC, ONVIF endpoint, or serial-number/manufacturer pair was available. Physical identity and activation remain unverified.');
       _msg('The IP is reachable again. Add or refresh identity information before treating the device as initialized.');
       return;
     }
