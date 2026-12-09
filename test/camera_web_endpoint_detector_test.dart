@@ -34,6 +34,22 @@ void main() {
       expect(endpoint.statusCode, 401);
     });
 
+    test('detects HTTPS on an observed non-standard port', () async {
+      final detector = CameraWebEndpointDetector(
+        probe: (uri) async =>
+            uri.scheme == 'https' && uri.port == 9443 ? 200 : null,
+      );
+
+      final endpoint = await detector.detect(
+        host: '192.168.1.20',
+        observedPorts: const [9443],
+      );
+
+      expect(endpoint, isNotNull);
+      expect(endpoint!.uri.scheme, 'https');
+      expect(endpoint.uri.port, 9443);
+    });
+
     test('rejects non-IPv4, loopback and multicast targets', () async {
       final detector = CameraWebEndpointDetector(probe: (uri) async => 200);
       expect(await detector.detect(host: 'localhost'), isNull);
