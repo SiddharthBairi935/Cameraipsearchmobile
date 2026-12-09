@@ -119,6 +119,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       if (_sockets.isEmpty) {
         _closeSockets();
         _isScanning = false;
+        _continuousSession = false;
         _setStatus('No usable IPv4 socket could be opened on the active interfaces.');
         onOperation?.call('Discovery', interfaceName, 'Failed', 'No usable IPv4 socket could be opened.');
         return;
@@ -129,11 +130,13 @@ class DeviceDiscoveryService extends ChangeNotifier {
     } on SocketException catch (error) {
       _closeSockets();
       _isScanning = false;
+      _continuousSession = false;
       _setStatus('Local network discovery failed: ${error.toString()}');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     } catch (error) {
       _closeSockets();
       _isScanning = false;
+      _continuousSession = false;
       _setStatus('Could not start discovery: $error');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
     }
