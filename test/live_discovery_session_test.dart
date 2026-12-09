@@ -1,0 +1,43 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:camera_ip_search_mobile/models/camera_device.dart';
+import 'package:camera_ip_search_mobile/services/device_discovery_service.dart';
+
+void main() {
+  group('Live-only discovery session', () {
+    test('manual candidates are held in memory and stop clears every result', () async {
+      final service = DeviceDiscoveryService();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.40',
+        ipAddress: '192.168.1.40',
+        isCandidate: true,
+        discoverySources: ['Manual'],
+      ));
+      expect(service.devices, hasLength(1));
+      expect(service.devices.single.ipAddress, '192.168.1.40');
+
+      await service.cancelDiscovery();
+
+      expect(service.devices, isEmpty);
+      expect(service.isLiveSession, isFalse);
+      service.dispose();
+    });
+
+    test('a new session starts with no previously observed devices', () async {
+      final service = DeviceDiscoveryService();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.41',
+        ipAddress: '192.168.1.41',
+        discoverySources: ['Manual'],
+      ));
+      await service.cancelDiscovery();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.42',
+        ipAddress: '192.168.1.42',
+        discoverySources: ['Manual'],
+      ));
+
+      expect(service.devices.map((device) => device.ipAddress), ['192.168.1.42']);
+      service.dispose();
+    });
+  });
+}
