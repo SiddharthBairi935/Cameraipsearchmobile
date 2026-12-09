@@ -90,7 +90,7 @@ void main() {
       requestBody = await utf8.decoder.bind(request).join();
       request.response.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
       if (requestBody.contains('GetDeviceInformation')) {
-        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:SerialNumber>SERIAL-X</tds:SerialNumber><tds:HardwareId>HW-X</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
+        request.response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:Manufacturer>Oxita</tds:Manufacturer><tds:SerialNumber>SERIAL-X</tds:SerialNumber><tds:HardwareId>HW-X</tds:HardwareId></tds:GetDeviceInformationResponse></s:Body></s:Envelope>');
       } else {
         request.response.write('''
           <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -107,6 +107,7 @@ void main() {
         ipAddress: '127.0.0.1',
         deviceServiceUrl: 'http://127.0.0.1:${server.port}/onvif/device_service',
         discoverySources: const ['ONVIF WS-Discovery'],
+        manufacturer: 'Oxita',
         serialNumber: 'SERIAL-X',
         hardwareId: 'HW-X',
       );
