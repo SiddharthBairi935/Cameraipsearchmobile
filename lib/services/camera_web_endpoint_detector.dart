@@ -38,28 +38,34 @@ class CameraWebEndpointDetector {
       return null;
     }
 
-    final observed = observedPorts.toSet();
-    final ports = <int>{
-      ...observed.where((port) => port >= 1 && port <= 65535),
-      ..._commonPorts,
-    }.toList()
-      ..sort((a, b) {
-        final aSecure = a == 443 || a == 8443;
-        final bSecure = b == 443 || b == 8443;
-        if (aSecure != bSecure) return aSecure ? -1 : 1;
-        final aObserved = observed.contains(a);
-        final bObserved = observed.contains(b);
-        if (aObserved != bObserved) return aObserved ? -1 : 1;
-        return _commonPorts.indexOf(a).compareTo(_commonPorts.indexOf(b));
-      });
+    final observed = observedPorts
+        .where((port) => port >= 1 && port <= 65535)
+        .toSet();
+    final securePorts = <int>{443, 8443, ...observed};
+    final plainPorts = <int>{80, 8080, 8000, 8899, 8888, 81, 82, ...observed};
+    final orderedSecure = [
+      443,
+      8443,
+      ...securePorts.where((port) => port != 443 && port != 8443).toList()..sort(),
+    ];
+    final orderedPlain = [
+      80,
+      8080,
+      8000,
+      8899,
+      8888,
+      81,
+      82,
+      ...plainPorts.where((port) => !const [80, 8080, 8000, 8899, 8888, 81, 82].contains(port)).toList()..sort(),
+    ];
+    final urls = <Uri>[
+      for (final port in orderedSecure)
+        Uri(scheme: 'https', host: address.address, port: port == 443 ? null : port),
+      for (final port in orderedPlain)
+        Uri(scheme: 'http', host: address.address, port: port == 80 ? null : port),
+    ];
 
-    final probes = await Future.wait(ports.map((port) async {
-      final secure = port == 443 || port == 8443;
-      final uri = Uri(
-        scheme: secure ? 'https' : 'http',
-        host: address.address,
-        port: port == (secure ? 443 : 80) ? null : port,
-      );
+    final probes = await Future.wait(urls.map((uri) async {
       final status = await _probe(uri);
       return status == null
           ? null
