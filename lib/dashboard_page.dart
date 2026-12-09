@@ -24,6 +24,7 @@ import 'services/firmware_package_validator.dart';
 import 'services/credential_vault.dart';
 import 'services/operation_compatibility.dart';
 import 'services/camera_web_endpoint_detector.dart';
+import 'services/device_identity_matcher.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -352,40 +353,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
-  bool _sameCameraIdentity(CameraDevice expected, CameraDevice observed) {
-    String normalizeMac(String value) =>
-        value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
-    final expectedMac = normalizeMac(expected.macAddress);
-    final observedMac = normalizeMac(observed.macAddress);
-    if (expectedMac.isNotEmpty && observedMac.isNotEmpty &&
-        expectedMac != observedMac) {
-      return false;
-    }
-    if (expectedMac.isNotEmpty && expectedMac == observedMac) return true;
-
-    final expectedEndpoint = expected.onvifEndpoint.trim();
-    final observedEndpoint = observed.onvifEndpoint.trim();
-    if (expectedEndpoint.isNotEmpty &&
-        observedEndpoint.isNotEmpty &&
-        expectedEndpoint == observedEndpoint) {
-      return true;
-    }
-
-    final expectedSerial = expected.serialNumber.trim();
-    final observedSerial = observed.serialNumber.trim();
-    final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
-    final observedManufacturer = observed.manufacturer.trim().toLowerCase();
-    final manufacturerIsKnown = expectedManufacturer.isNotEmpty &&
-        expectedManufacturer != 'unknown' &&
-        expectedManufacturer != 'n/a' &&
-        !expectedManufacturer.contains('unknown') &&
-        !expectedManufacturer.contains('unverified');
-    return expectedSerial.isNotEmpty &&
-        observedSerial == expectedSerial &&
-        manufacturerIsKnown &&
-        observedManufacturer == expectedManufacturer;
-  }
-
   Future<void> _initializeCamera(CameraDevice device) async {
     if (discovery.isScanning || discovery.isSubnetScanning) {
       _msg('Finish the active network scan before starting camera initialization.');
@@ -424,14 +391,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       return;
     }
     final uri = endpoint.uri;
-    final hasStrongIdentity = target.macAddress.trim().isNotEmpty ||
-        target.onvifEndpoint.trim().isNotEmpty ||
-        (target.serialNumber.trim().isNotEmpty &&
-            target.manufacturer.trim().isNotEmpty &&
-            target.manufacturer.toLowerCase() != 'unknown' &&
-            target.manufacturer.toLowerCase() != 'n/a' &&
-            !target.manufacturer.toLowerCase().contains('unknown') &&
-            !target.manufacturer.toLowerCase().contains('unverified'));
+    final hasStrongIdentity = DeviceIdentityMatcher.hasStrongIdentity(target);
 
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
@@ -488,7 +448,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
     for (final candidate in candidates) {
       if (!mounted) return;
-      if (_sameCameraIdentity(target, candidate)) continue;
+      if (DeviceIdentityMatcher.matches(target, candidate)) continue;
       try {
         await discovery.refreshDeviceInfo(candidate);
       } catch (error) {
@@ -500,7 +460,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     CameraDevice? matched;
     if (hasStrongIdentity) {
       for (final candidate in discovery.devices) {
-        if (_sameCameraIdentity(target, candidate)) {
+        if (DeviceIdentityMatcher.matches(target, candidate)) {
           matched = candidate;
           break;
         }
