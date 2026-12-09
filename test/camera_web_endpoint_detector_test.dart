@@ -58,6 +58,14 @@ void main() {
       expect(await detector.detect(host: '2001:db8::1'), isNull);
     });
 
+    test('rejects redirect responses before opening the system browser', () async {
+      final detector = CameraWebEndpointDetector(probe: (uri) async => 302);
+      expect(await detector.detect(
+        host: '192.168.1.20',
+        observedPorts: const [80],
+      ), isNull);
+    });
+
     test('returns null when no HTTP service responds', () async {
       final detector = CameraWebEndpointDetector(probe: (uri) async => null);
       expect(await detector.detect(host: '192.168.1.20'), isNull);
