@@ -34,6 +34,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   final Set<String> _seenThisRun = {};
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
+  Timer? _refreshTimer;
+  bool _continuousSession = false;
+  bool get isLiveSession => _continuousSession;
   int _sequence = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
   bool _isScanning = false;
   bool _disposed = false;
@@ -85,7 +88,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> startDiscovery({String interfaceName = ''}) async {
+  Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
     if (!await _ensureLocalNetworkAccess()) {
       if (!_disposed) _setStatus('Local network permission is required to discover cameras.');
@@ -94,6 +97,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     if (_disposed) return;
     await cancelDiscovery(notify: false);
+    if (!preserveSession) {
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
+    }
+    _continuousSession = continuous;
     _selectedInterfaceName = interfaceName;
     final generation = ++_discoveryGeneration;
     _isScanning = true;
@@ -390,6 +399,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   }
 
   void _merge(CameraDevice incoming) {
+    incoming = incoming.copyWith(lastSeen: DateTime.now());
     final matchedKey = _matchingKey(incoming);
     final key = matchedKey ?? (incoming.macAddress.isNotEmpty
         ? incoming.macAddress : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
@@ -772,23 +782,48 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _timeout = null;
     _isScanning = false;
     _closeSockets();
-    final newlyObserved = _seenThisRun.length;
-    _setStatus('Discovery finished. $newlyObserved newly observed device(s); ${_devices.length} device(s) in saved inventory.');
+    final now = DateTime.now();
+    final expired = _devices.entries.where((entry) {
+      final lastSeen = entry.value.lastSeen;
+      return lastSeen == null || now.difference(lastSeen) > const Duration(seconds: 20);
+    }).map((entry) => entry.key).toList(growable: false);
+    for (final key in expired) _devices.remove(key);
+    _setStatus('Live scan cycle complete. ${_devices.length} device(s) currently responding.');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
-        '$newlyObserved newly observed device(s); ${_devices.length} device(s) in local inventory.');
+        '${_devices.length} live device(s) remain in this session.');
+    notifyListeners();
+    if (_continuousSession && !_disposed) {
+      _refreshTimer?.cancel();
+      _refreshTimer = Timer(const Duration(seconds: 2), () {
+        if (!_disposed && _continuousSession && !_isScanning) {
+          unawaited(startDiscovery(
+            interfaceName: _selectedInterfaceName,
+            continuous: true,
+            preserveSession: true,
+          ));
+        }
+      });
+    }
   }
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
     _discoveryGeneration++;
+    _continuousSession = false;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     _onvif.cancelActive();
     _timeout?.cancel();
     _timeout = null;
     _isScanning = false;
     _closeSockets();
     if (notify) {
-      _setStatus('Discovery cancelled.');
-      onOperation?.call('Discovery', _selectedInterfaceName, 'Cancelled', '${_devices.length} device(s) retained.');
+      final previousCount = _devices.length;
+      _devices.clear();
+      _seenThisRun.clear();
+      notifyListeners();
+      _setStatus('Live scan stopped. $previousCount device(s) cleared from this session.');
+      onOperation?.call('Discovery', _selectedInterfaceName, 'Stopped', '$previousCount live device(s) cleared.');
     }
   }
 
@@ -811,6 +846,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _cancelReachability = true;
     _isScanning = false;
     _isSubnetScanning = false;
+    _continuousSession = false;
+    _refreshTimer?.cancel();
     _discoveryGeneration++;
     _timeout?.cancel();
     _onvif.cancelActive();
