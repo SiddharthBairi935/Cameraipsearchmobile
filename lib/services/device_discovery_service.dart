@@ -776,7 +776,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final lastSeen = entry.value.lastSeen;
       return lastSeen == null || now.difference(lastSeen) > const Duration(seconds: 20);
     }).map((entry) => entry.key).toList(growable: false);
-    for (final key in expired) _devices.remove(key);
+    for (final key in expired) {
+      _devices.remove(key);
+    }
     _setStatus('Live scan cycle complete. ${_devices.length} device(s) currently responding.');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
         '${_devices.length} live device(s) remain in this session.');
