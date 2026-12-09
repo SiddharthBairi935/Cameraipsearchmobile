@@ -67,14 +67,16 @@ class CameraWebEndpointDetector {
     ];
 
     final probes = await Future.wait(urls.map(_probe));
-    for (final response in probes) {
+    for (var index = 0; index < probes.length; index++) {
+      final response = probes[index];
       if (response == null ||
           response.statusCode < 200 ||
           response.statusCode >= 600 ||
           (response.statusCode >= 300 && response.statusCode < 400) ||
           response.uri.host.toLowerCase() != address.address.toLowerCase() ||
           (response.uri.scheme != 'http' && response.uri.scheme != 'https') ||
-          response.uri.userInfo.isNotEmpty) {
+          response.uri.userInfo.isNotEmpty ||
+          (urls[index].scheme == 'https' && response.uri.scheme != 'https')) {
         continue;
       }
       return CameraWebEndpoint(
@@ -127,7 +129,8 @@ class CameraWebEndpointDetector {
           if ((next.scheme != 'http' && next.scheme != 'https') ||
               next.host.toLowerCase() != initialUri.host.toLowerCase() ||
               next.userInfo.isNotEmpty ||
-              next.hasFragment) {
+              next.hasFragment ||
+              (current.scheme == 'https' && next.scheme != 'https')) {
             return null;
           }
           current = next;
