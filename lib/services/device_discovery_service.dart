@@ -83,7 +83,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       return;
     }
     if (_disposed) return;
-    await cancelDiscovery(notify: false);
+    if (!preserveSession) await cancelDiscovery(notify: false);
     if (!preserveSession) {
       _devices.clear();
       _seenThisRun.clear();
