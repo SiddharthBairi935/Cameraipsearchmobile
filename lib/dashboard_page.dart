@@ -348,7 +348,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       _msg('Finish the active subnet scan before starting camera initialization.');
       return;
     }
-    if (discovery.isScanning || discovery.isLiveSession) await discovery.cancelDiscovery();
+    if (discovery.isScanning || discovery.isLiveSession) {
+      await discovery.cancelDiscovery();
+    }
 
     // Enrich an ONVIF candidate before opening setup. A camera that does not
     // expose ONVIF yet must still be eligible for the guided web-setup path.
