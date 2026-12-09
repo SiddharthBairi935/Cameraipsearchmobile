@@ -36,5 +36,25 @@ void main() {
       expect(service.devices.map((device) => device.ipAddress), ['192.168.1.42']);
       service.dispose();
     });
+
+    test('devices that stop responding expire after the grace window', () {
+      final service = DeviceDiscoveryService();
+      final now = DateTime.now();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        discoverySources: ['ONVIF WS-Discovery'],
+      ), observedAt: now.subtract(const Duration(seconds: 25)));
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.51',
+        ipAddress: '192.168.1.51',
+        discoverySources: ['ONVIF WS-Discovery'],
+      ), observedAt: now);
+
+      service.expireStaleDevices(now: now);
+
+      expect(service.devices.map((device) => device.ipAddress), ['192.168.1.51']);
+      service.dispose();
+    });
   });
 }
