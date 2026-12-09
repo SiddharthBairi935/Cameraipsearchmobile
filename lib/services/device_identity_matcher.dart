@@ -35,7 +35,7 @@ class DeviceIdentityMatcher {
     final observedEndpoint = observed.onvifEndpoint.trim();
     if (expectedEndpoint.isNotEmpty &&
         observedEndpoint.isNotEmpty &&
-        expectedEndpoint == observedEndpoint) {
+        expectedEndpoint.toLowerCase() == observedEndpoint.toLowerCase()) {
       return true;
     }
 
@@ -44,7 +44,7 @@ class DeviceIdentityMatcher {
     final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
     final observedManufacturer = observed.manufacturer.trim().toLowerCase();
     return expectedSerial.isNotEmpty &&
-        observedSerial == expectedSerial &&
+        observedSerial.toLowerCase() == expectedSerial.toLowerCase() &&
         _knownManufacturer(expectedManufacturer) &&
         observedManufacturer == expectedManufacturer;
   }
