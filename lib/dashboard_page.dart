@@ -403,6 +403,28 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final uri = endpoint.uri;
     final hasStrongIdentity = DeviceIdentityMatcher.hasStrongIdentity(target);
+    if (!mounted) return;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Setup preflight'),
+        content: Text(
+          'Oxita found a responding camera setup page. Review the target before opening it.\n\n'
+          'Device: ${target.ipAddress}\n'
+          'Manufacturer / model: ${target.manufacturer} / ${target.model}\n'
+          'Network interface: ${target.interfaceName.isEmpty ? (interfaceName ?? 'All active interfaces') : target.interfaceName}\n'
+          'Observed TCP ports: ${target.openPorts.isEmpty ? 'Not reported' : target.openPorts.join(', ')}\n'
+          'Setup URL: $uri\n\n'
+          'The camera will perform its own documented activation. Oxita will not guess credentials or mark activation successful just because this page opens.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton.icon(onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.open_in_browser), label: const Text('Open camera setup')),
+        ],
+      ),
+    );
+    if (proceed != true || !mounted) return;
 
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
@@ -441,58 +463,69 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       return;
     }
 
-    await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
-    for (var attempt = 0; attempt < 60 && discovery.isScanning; attempt++) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      if (!mounted) return;
-    }
-    if (discovery.isScanning) {
-      await discovery.cancelDiscovery();
-      await _record('Device initialization verification', target.ipAddress, 'Timed out',
-          'Discovery did not finish within the verification window. Initialization remains unverified.');
-      _msg('Verification timed out. Run discovery again; initialization remains unverified.');
-      return;
-    }
-
-    await Future.delayed(const Duration(seconds: 2));
-    final candidates = discovery.devices.where((candidate) =>
-        candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
-    for (final candidate in candidates) {
-      if (!mounted) return;
-      if (DeviceIdentityMatcher.matches(target, candidate)) continue;
-      try {
-        await discovery.refreshDeviceInfo(candidate);
-      } catch (error) {
-        await diagnostics.log('warning',
-            'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
-      }
-    }
-
     CameraDevice? matched;
-    if (hasStrongIdentity) {
-      for (final candidate in discovery.devices) {
-        if (DeviceIdentityMatcher.matches(target, candidate)) {
-          matched = candidate;
-          break;
+    var verificationTimedOut = false;
+    for (var round = 1; round <= 3 && matched == null; round++) {
+      if (!mounted) return;
+      if (mounted) setState(() => reachabilityProgress =
+          'Post-setup verification · discovery attempt $round of 3');
+      await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
+      for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        if (!mounted) return;
+      }
+      if (discovery.isScanning) {
+        await discovery.cancelDiscovery();
+        verificationTimedOut = true;
+        break;
+      }
+
+      // Give late multicast responses a short grace period before deciding
+      // that the camera has not reappeared on this interface.
+      await Future.delayed(const Duration(seconds: 2));
+      final candidates = discovery.devices.where((candidate) =>
+          candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
+      for (final candidate in candidates) {
+        if (!mounted) return;
+        if (DeviceIdentityMatcher.matches(target, candidate)) continue;
+        try {
+          await discovery.refreshDeviceInfo(candidate);
+        } catch (error) {
+          await diagnostics.log('warning',
+              'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
         }
       }
-    } else {
-      // Same-IP rediscovery is useful evidence of reachability only. It is
-      // deliberately not promoted to physical-device identity or activation.
-      for (final candidate in discovery.devices) {
-        if (candidate.ipAddress == target.ipAddress &&
-            candidate.interfaceName == target.interfaceName) {
-          matched = candidate;
-          break;
+
+      if (hasStrongIdentity) {
+        for (final candidate in discovery.devices) {
+          if (DeviceIdentityMatcher.matches(target, candidate)) {
+            matched = candidate;
+            break;
+          }
         }
+      } else {
+        // Same-IP rediscovery is reachability evidence only, not physical identity.
+        for (final candidate in discovery.devices) {
+          if (candidate.ipAddress == target.ipAddress &&
+              candidate.interfaceName == target.interfaceName) {
+            matched = candidate;
+            break;
+          }
+        }
+      }
+      if (matched == null && round < 3) {
+        _msg('Camera not matched yet. Retrying discovery on the selected interface…');
+        await Future.delayed(const Duration(milliseconds: 1200));
       }
     }
+    if (mounted) setState(() => reachabilityProgress = '');
 
     if (matched == null) {
-      await _record('Device initialization verification', target.ipAddress, 'Not verified',
+      await _record('Device initialization verification', target.ipAddress,
+          verificationTimedOut ? 'Timed out' : 'Not verified',
           hasStrongIdentity
-              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer.'
-              : 'The IP did not reappear after setup; no strong identity evidence was available.');
+              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer after up to three discovery attempts.'
+              : 'The IP did not reappear after up to three discovery attempts; no strong identity evidence was available.');
       _msg('The camera could not be verified after setup. Initialization remains unverified.');
       return;
     }
