@@ -31,6 +31,17 @@ class _FakeAdapter implements CameraInitializationAdapter {
       );
 
   @override
+  Future<InitializationExecutionResult> configureNetwork(
+    CameraDevice device,
+    NetworkInitializationRequest request,
+  ) async =>
+      const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'Fake adapter does not implement network configuration.',
+      );
+
+  @override
   Future<InitializationReport> assess(CameraDevice device) async =>
       InitializationReport(
         status: InitializationStatus.partiallySupported,
