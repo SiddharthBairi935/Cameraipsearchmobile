@@ -310,6 +310,32 @@ class InitializationEngine {
       );
     }
     try {
+      final probe = await adapter.probeActivation(device);
+      if (!probe.authoritative) {
+        return InitializationExecutionResult(
+          status: InitializationStatus.unsupported,
+          verified: false,
+          evidence: 'Activation probe was not authoritative; no activation write was attempted. ${probe.evidence}',
+          device: device,
+        );
+      }
+      if (probe.status == ActivationProbeStatus.alreadyInitialized) {
+        return InitializationExecutionResult(
+          status: InitializationStatus.partiallySupported,
+          verified: true,
+          evidence: 'The adapter authoritatively confirmed activation. Other initialization steps still require verification. ${probe.evidence}',
+          device: device,
+        );
+      }
+      if (probe.status != ActivationProbeStatus.activationRequired &&
+          probe.status != ActivationProbeStatus.authenticationRequired) {
+        return InitializationExecutionResult(
+          status: InitializationStatus.unsupported,
+          verified: false,
+          evidence: 'The activation probe did not authorize an activation attempt. ${probe.evidence}',
+          device: device,
+        );
+      }
       return await adapter.initialize(device, credentials);
     } on OnvifException catch (error) {
       return InitializationExecutionResult(
