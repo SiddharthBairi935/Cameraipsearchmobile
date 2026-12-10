@@ -25,6 +25,7 @@ import 'services/operation_compatibility.dart';
 import 'services/camera_web_endpoint_detector.dart';
 import 'services/device_identity_matcher.dart';
 import 'services/reachability_presentation.dart';
+import 'widgets/camera_setup_webview_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -473,44 +474,23 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       return;
     }
 
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!opened) {
-      _msg('Could not open the camera setup page at $uri.');
-      await _record('Device initialization', target.ipAddress, 'Failed',
-          'The system browser could not open the detected camera web endpoint.');
-      return;
-    }
-
-    await _record('Device initialization', target.ipAddress, 'Setup opened',
-        'Opened validated HTTP(S) endpoint $uri (HTTP status ${endpoint.statusCode}) in the system browser. Activation and configuration are not inferred.');
-    if (!mounted) {
-        return;
-      }
-    final completed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Initialize device'),
-        content: Text(
-          'Complete the camera\'s first-time activation or setup in the browser, then return here and verify it.\n\n'
-          'Device: ${target.ipAddress} · ${target.manufacturer} · ${target.model}\n'
-          'Setup page: $uri\n\n'
-          '${hasStrongIdentity
-              ? 'Oxita will rediscover the camera and match its MAC address, stable ONVIF endpoint, or serial number together with manufacturer.'
-              : 'This device has no stable MAC address, ONVIF endpoint, or serial-number/manufacturer pair yet. Oxita can check whether the IP responds again, but cannot prove it is the same physical camera if its address changes.'}',
+    final completed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CameraSetupWebViewPage(
+          uri: uri,
+          title: 'Camera setup · ${target.ipAddress}',
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Not finished')),
-          FilledButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Setup complete — verify')),
-        ],
       ),
     );
-    if (completed != true || !mounted) {
-      await _record('Device initialization', target.ipAddress, 'Verification pending',
-          'The setup page was closed without requesting post-setup verification.');
-      return;
-    }
+    await _record(
+      'Device initialization',
+      target.ipAddress,
+      completed == true ? 'Setup page completed' : 'Verification pending',
+      completed == true
+          ? 'The in-app camera setup surface was closed by the user. Device-side activation still requires independent verification.'
+          : 'The in-app camera setup surface was closed without requesting post-setup verification.',
+    );
+    if (completed != true || !mounted) return;
 
     CameraDevice? matched;
     var verificationTimedOut = false;
