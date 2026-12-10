@@ -44,6 +44,17 @@ class CameraIpSearchApp extends StatelessWidget {
       useMaterial3: true,
       brightness: Brightness.dark,
       scaffoldBackgroundColor: canvas,
+      visualDensity: VisualDensity.standard,
+      fontFamily: 'Roboto',
+      textTheme: const TextTheme(
+        headlineSmall: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.35),
+        titleLarge: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        bodyLarge: TextStyle(fontSize: 14, height: 1.4),
+        bodyMedium: TextStyle(fontSize: 13, height: 1.35),
+        bodySmall: TextStyle(fontSize: 12, height: 1.35),
+        labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
       colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: Brightness.dark, surface: surface),
       appBarTheme: AppBarTheme(backgroundColor: surface, foregroundColor: Color(0xFFF4F4F4), elevation: 0, centerTitle: false),
       cardTheme: CardThemeData(
@@ -1207,7 +1218,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   ['Firmware',d.firmwareVersion],['Activation',d.activationState],
                   ['Interface',d.interfaceName],['Sources',d.discoverySources.join(', ')],
                   ['Last seen',d.lastSeen?.toLocal().toString() ?? ''],
-                  ['Reachability',d.reachabilityStatus],['Checked at',d.reachabilityCheckedAt],
+                  ['Reachability',_reachabilityLabel(d.reachabilityStatus)],['Checked at',d.reachabilityCheckedAt],
                   ['ONVIF endpoint',d.onvifEndpoint],['Service URL',d.deviceServiceUrl],
                   ['Capabilities',d.capabilities.join(', ')],['Network interfaces',d.networkSummary],
                   ['Camera IPv4',d.ipv4Address],['Subnet mask',d.ipv4SubnetMask],
@@ -1215,6 +1226,20 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   ['DHCP',d.ipv4ConfigurationKnown ? (d.ipv4DhcpEnabled ? 'Enabled' : 'Disabled') : 'Unknown'],
                   ['Open TCP ports',d.openPorts.join(', ')],
                 ].map((e) => _detail(e[0], e[1])),
+                if (_isNotReachable(d.reachabilityStatus)) Card(
+                  color: const Color(0xFF3B2025),
+                  child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(children: [Icon(Icons.warning_amber_rounded, color: Color(0xFFFF858F), size: 19), SizedBox(width: 8), Text('How to make this device reachable', style: TextStyle(color: Color(0xFFFFA0A7), fontWeight: FontWeight.w800))]),
+                      const SizedBox(height: 8),
+                      const Text('1. Confirm camera power and PoE, then check Ethernet link/activity lights.\\n2. Select the network interface connected to the camera.\\n3. Verify the camera IP and that your phone/PC is on a compatible subnet.\\n4. Check duplicate IP addresses and router/VLAN/firewall isolation.\\n5. If the camera uses a factory static IP, consult its model manual before changing your adapter settings.', style: TextStyle(height: 1.45)),
+                      const SizedBox(height: 8),
+                      Text('No tested TCP service responded. A firewall or disabled service can cause this result; it does not prove the camera is powered off.', style: TextStyle(color: muted, fontSize: 11, height: 1.35)),
+                      Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_reachability()); }, icon: const Icon(Icons.network_check, size: 16), label: const Text('Check reachability again'))),
+                    ],
+                  )),
+                ),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   FilledButton.icon(onPressed: () {
@@ -1273,7 +1298,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final checked = selected.contains(_key(d));
     final classification = DeviceClassifier.classify(d);
     final label = d.userLabel.isEmpty ? d.ipAddress : d.userLabel;
-    final state = d.isCandidate ? 'Unverified candidate' : d.reachabilityStatus;
+    final state = d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus);
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       child: InkWell(
@@ -1302,8 +1327,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   Wrap(spacing: 6, runSpacing: 3, children: [
                     _statusPill(classification.label, classification.confidenceLabel == 'Verified'
                         ? const Color(0xFF2E7D5B) : const Color(0xFF555555)),
-                    _statusPill(state, d.isCandidate ? const Color(0xFF765A2C) :
-                        (d.reachabilityStatus == 'Reachable' ? const Color(0xFF2E7D5B) : const Color(0xFF555555))),
+                    _statusPill(state, d.isCandidate ? const Color(0xFFB88A42) : _reachabilityColor(d.reachabilityStatus)),
                   ]),
                 ]),
               ),
@@ -1321,11 +1345,29 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
   }
 
+  bool _isNotReachable(String status) {
+    final value = status.trim().toLowerCase();
+    return value == 'no response' || value == 'unreachable' || value == 'not reachable';
+  }
+
+  String _reachabilityLabel(String status) =>
+      _isNotReachable(status) ? 'Not reachable' : status;
+
+  Color _reachabilityColor(String status) {
+    if (status.trim().toLowerCase() == 'reachable') return const Color(0xFF74D9A2);
+    if (_isNotReachable(status)) return const Color(0xFFFF858F);
+    if (status.toLowerCase().contains('permission')) return const Color(0xFFE6B45D);
+    return const Color(0xFFBDBDBD);
+  }
+
   Widget _statusPill(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: .22), borderRadius: BorderRadius.circular(5)),
-    child: Text(label, style: TextStyle(color: color == const Color(0xFF555555) ? const Color(0xFFD0D0D0) : const Color(0xFFE8E8E8),
-        fontSize: 9, fontWeight: FontWeight.w700)),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .13),
+      border: Border.all(color: color.withValues(alpha: .38)),
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800)),
   );
 
   Widget _heading(String title,String subtitle)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
