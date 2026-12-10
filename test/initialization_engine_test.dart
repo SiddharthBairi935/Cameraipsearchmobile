@@ -10,6 +10,26 @@ class _FakeAdapter implements CameraInitializationAdapter {
   final int priority;
   @override
   bool canHandle(CameraDevice device) => true;
+
+  @override
+  Future<ActivationProbeResult> probeActivation(CameraDevice device) async =>
+      const ActivationProbeResult(
+        status: ActivationProbeStatus.unsupported,
+        authoritative: false,
+        evidence: 'Fake adapter has no activation probe.',
+      );
+
+  @override
+  Future<InitializationExecutionResult> initialize(
+    CameraDevice device,
+    InitializationCredentials credentials,
+  ) async =>
+      const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'Fake adapter does not implement activation.',
+      );
+
   @override
   Future<InitializationReport> assess(CameraDevice device) async =>
       InitializationReport(
@@ -22,6 +42,7 @@ class _FakeAdapter implements CameraInitializationAdapter {
         limitations: const [],
         stableIdentityAvailable: false,
         activationVerified: false,
+        activationProbeStatus: ActivationProbeStatus.unsupported,
       );
 }
 
@@ -51,6 +72,7 @@ void main() {
     expect(report.status, InitializationStatus.unsupported);
     expect(report.vendor, 'Unknown');
     expect(report.activationVerified, isFalse);
+    expect(report.activationProbeStatus, ActivationProbeStatus.unknown);
     expect(report.limitations, isNotEmpty);
   });
 }
