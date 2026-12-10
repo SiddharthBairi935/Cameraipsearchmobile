@@ -25,6 +25,7 @@ import 'services/operation_compatibility.dart';
 import 'services/camera_web_endpoint_detector.dart';
 import 'services/device_identity_matcher.dart';
 import 'services/reachability_presentation.dart';
+import 'services/initialization_readback.dart';
 import 'widgets/camera_setup_webview_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
@@ -568,6 +569,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
 
     await discovery.refreshDeviceInfo(matched);
+    final refreshed = discovery.devices.firstWhere(
+      (candidate) => DeviceIdentityMatcher.matches(target, candidate),
+      orElse: () => matched!,
+    );
+    final readback = InitializationReadback.compare(target, refreshed);
+    await _record(
+      'Device initialization network read-back',
+      refreshed.ipAddress,
+      readback.hasComparableFields ? 'Read-back captured' : 'Read-back incomplete',
+      readback.summary,
+    );
     if (!hasStrongIdentity) {
       await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
           'The same IP responded on the selected interface, but no stable MAC, ONVIF endpoint, or serial-number/manufacturer pair was available. Physical identity and activation remain unverified.');
