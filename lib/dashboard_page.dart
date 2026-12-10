@@ -8,7 +8,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'models/camera_device.dart';
 import 'models/operation_history_entry.dart';
 import 'services/device_discovery_service.dart';
