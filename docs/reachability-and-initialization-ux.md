@@ -30,3 +30,21 @@ Do not send undocumented vendor activation requests. Add vendor-specific activat
 ## Validation
 
 Run dart format, flutter analyze and flutter test. Verify on Android and iOS physical devices, including permission denial, background/foreground, interface changes, IP change after setup, and unavailable/legacy camera web pages.
+
+
+## Vendor-specific activation evidence reviewed (2026-12-10)
+
+| Vendor | Public evidence found | Engineering decision |
+|---|---|---|
+| Hikvision | The official South Asia HiTools catalogue describes HiTools Delivery as integrating SADP device discovery, one-click activation, network configuration and password reset; the catalogue also lists Device Network SDK packages for Windows and Linux. The official camera manual describes LAN activation by selecting a device and setting a new password, with the PC and camera on the same subnet. | A real vendor-specific integration path exists, but do not copy undocumented wire behavior. Obtain and review the SDK package and its Materials License Agreement, identify the supported SDK APIs and OS/CPU coverage, then implement an optional desktop adapter with mock-backed tests. Mobile support must use a supported API or documented device web flow; do not assume the desktop SDK works on Android/iOS. |
+| CP PLUS | A CP PLUS-branded camera quick-start guide available through a third-party document mirror describes IP Finder/web-interface initialization on select models and requires the PC and camera to share a subnet. | This supports a guided IP Finder/web setup fallback, not a universal activation protocol. Obtain the exact official SDK/protocol documentation from CP PLUS before implementing a native activation adapter. Model coverage must remain explicit. |
+| Prama | Prama's official download centre exposes an SDK download category, but the public listing reviewed did not provide an activation protocol/API contract or model/firmware coverage. | Request the relevant SDK, license and activation documentation through the official partner/support channel. Do not infer compatibility from the existence of an SDK category. |
+
+### Source links
+
+- Hikvision official HiTools / SDK catalogue: https://pro-av.hikvision.com/sa/support/tools/hitools/
+- Hikvision official Network Camera User Manual (activation via SADP and web browser): https://assets.hikvision.com/prd/normal/all/doc/m000000187/UD28967B-E_Network-Camera_User-Manual_5.7.20_20260528.pdf
+- CP PLUS camera quick-start guide copy (third-party mirror; obtain the current official revision before product certification): https://device.report/m/c100b1f50264007b045c352febd47df5ee00ea4a67a8892cc99328c3163d0644
+- Prama official downloads / SDK category: https://www.pramaindia.in/support/download/client-software/
+
+**Current implementation status:** this sprint does not claim a native CP PLUS, Prama or Hikvision activation adapter. Hikvision is the clearest next native-adapter candidate, subject to SDK license review, package access, platform support and model/firmware tests. The camera's own setup page remains the safe cross-vendor fallback.
