@@ -1431,7 +1431,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   const SizedBox(height: 2),
                   Text('${d.ipAddress}  ·  ${d.manufacturer} ${d.model}'.trim(),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: muted, fontSize: 11)),
+                      // Explicit high-contrast text prevents platform/theme defaults from
+                      // rendering scanned IP addresses black on the dark device card.
+                      style: const TextStyle(color: Color(0xFFF4F4F4), fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 3),
                   Wrap(spacing: 6, runSpacing: 3, children: [
                     _statusPill(classification.label, classification.confidenceLabel == 'Verified'
