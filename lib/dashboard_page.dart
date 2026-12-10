@@ -1282,6 +1282,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             ]),
             Expanded(child: TabBarView(children: [
               ListView(padding: const EdgeInsets.all(16), children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _statusPill(
+                    d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus),
+                    d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 ...[
                   ['Device type', DeviceClassifier.classify(d).label],
                   ['Confidence', DeviceClassifier.classify(d).confidenceLabel],
