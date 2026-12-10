@@ -25,6 +25,7 @@ import 'services/camera_web_endpoint_detector.dart';
 import 'services/device_identity_matcher.dart';
 import 'services/reachability_presentation.dart';
 import 'services/initialization_readback.dart';
+import 'services/initialization_engine.dart';
 import 'widgets/camera_setup_webview_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
@@ -131,6 +132,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserver {
   late final DeviceDiscoveryService discovery;
+  late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
@@ -150,8 +152,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final onvifService = OnvifDeviceService(requestCredentials: _credentials);
+    initializationEngine = InitializationEngine(
+      InitializationAdapterRegistry([OnvifInitializationAdapter(onvifService)]),
+    );
     discovery = DeviceDiscoveryService(
-      onvifService: OnvifDeviceService(requestCredentials: _credentials),
+      onvifService: onvifService,
       onOperation: (operation, target, outcome, details) =>
           unawaited(_record(operation, target, outcome, details)),
     );
@@ -414,23 +420,19 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await discovery.cancelDiscovery();
     }
 
-    // Enrich an ONVIF candidate before opening setup. A camera that does not
-    // expose ONVIF yet must still be eligible for the guided web-setup path.
-    var target = device;
-    final hasOnvif = device.discoverySources.any((source) => source.startsWith('ONVIF')) &&
-        device.deviceServiceUrl.isNotEmpty;
-    if (hasOnvif) {
-      try {
-        await discovery.refreshDeviceInfo(device);
-        target = discovery.devices.firstWhere(
-          (candidate) => candidate.ipAddress == device.ipAddress,
-          orElse: () => device,
-        );
-      } catch (error) {
-        await diagnostics.log('warning',
-            'Pre-initialization ONVIF enrichment unavailable for ${device.ipAddress}: $error');
-      }
-    }
+    // Run the same adapter-selection and capability-assessment workflow used
+    // by the initialization subsystem. Unknown/non-ONVIF devices remain eligible
+    // for their documented camera web setup path.
+    final assessment = await initializationEngine.assess(device);
+    final target = assessment.device;
+    await _record(
+      'Initialization capability assessment',
+      target.ipAddress,
+      assessment.status.name,
+      'Adapter: ${assessment.adapterId.isEmpty ? 'none' : assessment.adapterId}; '
+      'verified reads: ${assessment.verifiedReadOperations.isEmpty ? 'none' : assessment.verifiedReadOperations.join(', ')}; '
+      'limitations: ${assessment.limitations.join(' | ')}',
+    );
 
     // Probe actual HTTP(S) responses instead of assuming that an open TCP
     // port serves a browser UI. TLS validation remains enabled; redirects
