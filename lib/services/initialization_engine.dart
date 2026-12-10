@@ -181,6 +181,7 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
     }
 
     var current = device;
+    var dnsVerified = !request.configureDns;
     final network = request.useDhcp
         ? await _service.setDhcp(current, enabled: true)
         : await _service.applyStaticIpv4(
@@ -214,6 +215,7 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
         );
       }
       current = dns.device;
+      dnsVerified = dns.verified;
     }
 
     final refreshed = await _service.refresh(current);
@@ -225,12 +227,6 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
             refreshed.ipv4DhcpEnabled == false &&
             (request.gateway.trim().isEmpty ||
                 refreshed.ipv4Gateway == request.gateway.trim());
-    final dnsVerified = !request.configureDns ||
-        (request.dnsFromDhcp
-            ? refreshed.ipv4DnsServer.isNotEmpty
-            : request.dnsServers.every((server) =>
-                server == refreshed.ipv4DnsServer ||
-                refreshed.discoverySources.contains('ONVIF GetDNS')));
     final verified = addressVerified && dnsVerified;
     return InitializationExecutionResult(
       status: InitializationStatus.partiallySupported,
@@ -300,6 +296,54 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
 class InitializationEngine {
   InitializationEngine(this._registry);
   final InitializationAdapterRegistry _registry;
+
+  Future<InitializationExecutionResult> initialize(
+    CameraDevice device,
+    InitializationCredentials credentials,
+  ) async {
+    final adapter = _registry.select(device);
+    if (adapter == null) {
+      return const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'No unambiguous activation adapter is available for this device.',
+      );
+    }
+    try {
+      return await adapter.initialize(device, credentials);
+    } on OnvifException catch (error) {
+      return InitializationExecutionResult(
+        status: InitializationStatus.failed,
+        verified: false,
+        evidence: error.message,
+        device: device,
+      );
+    }
+  }
+
+  Future<InitializationExecutionResult> configureNetwork(
+    CameraDevice device,
+    NetworkInitializationRequest request,
+  ) async {
+    final adapter = _registry.select(device);
+    if (adapter == null) {
+      return const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'No unambiguous protocol adapter supports network configuration.',
+      );
+    }
+    try {
+      return await adapter.configureNetwork(device, request);
+    } on OnvifException catch (error) {
+      return InitializationExecutionResult(
+        status: InitializationStatus.failed,
+        verified: false,
+        evidence: error.message,
+        device: device,
+      );
+    }
+  }
 
   Future<InitializationReport> assess(CameraDevice device) async {
     final adapter = _registry.select(device);
