@@ -465,6 +465,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           'Capability status: ${assessment.status.name}\n'
           'Protocol adapter: ${assessment.adapterId.isEmpty ? 'No matching adapter' : assessment.adapterId}\n'
           'Verified ONVIF reads: ${assessment.verifiedReadOperations.isEmpty ? 'None' : assessment.verifiedReadOperations.join(', ')}\n'
+          'Activation probe: ${assessment.activationProbeStatus.name}\n'
+          'Activation verified: ${assessment.activationVerified ? 'Yes' : 'No'}\n'
           'Limitations: ${assessment.limitations.join(' | ')}\n'
           'Setup URL: $uri\n\n'
           'The camera will perform its own documented activation. Oxita will not guess credentials or mark activation successful just because this page opens.',
