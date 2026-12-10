@@ -518,8 +518,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       if (!mounted) {
         return;
       }
-      if (mounted) setState(() => reachabilityProgress =
-          'Post-setup verification · discovery attempt $round of 3');
+      if (mounted) {
+        setState(() => reachabilityProgress =
+            'Post-setup verification · discovery attempt $round of 3');
+      }
       await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
       for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
         await Future.delayed(const Duration(milliseconds: 200));
