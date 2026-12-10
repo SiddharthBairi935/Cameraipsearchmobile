@@ -301,6 +301,13 @@ class InitializationEngine {
     CameraDevice device,
     InitializationCredentials credentials,
   ) async {
+    if (!DeviceIdentityMatcher.hasStrongIdentity(device)) {
+      return const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'Activation is blocked until a stable MAC address or serial-number/manufacturer identity is available.',
+      );
+    }
     final adapter = _registry.select(device);
     if (adapter == null) {
       return const InitializationExecutionResult(
@@ -351,6 +358,13 @@ class InitializationEngine {
     CameraDevice device,
     NetworkInitializationRequest request,
   ) async {
+    if (!DeviceIdentityMatcher.hasStrongIdentity(device)) {
+      return const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'Network configuration is blocked until a stable device identity is available.',
+      );
+    }
     final adapter = _registry.select(device);
     if (adapter == null) {
       return const InitializationExecutionResult(
