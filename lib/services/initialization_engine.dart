@@ -1,0 +1,177 @@
+import '../models/camera_device.dart';
+import 'device_identity_matcher.dart';
+import 'onvif_device_service.dart';
+
+enum InitializationStatus {
+  unsupported,
+  partiallySupported,
+  readyForConfiguration,
+  initialized,
+  failed,
+}
+
+class InitializationReport {
+  const InitializationReport({
+    required this.status,
+    required this.device,
+    required this.vendor,
+    required this.adapterId,
+    required this.verifiedReadOperations,
+    required this.availableOperations,
+    required this.limitations,
+    required this.stableIdentityAvailable,
+    required this.activationVerified,
+    this.diagnostic = '',
+  });
+
+  final InitializationStatus status;
+  final CameraDevice device;
+  final String vendor;
+  final String adapterId;
+  final List<String> verifiedReadOperations;
+  final List<String> availableOperations;
+  final List<String> limitations;
+  final bool stableIdentityAvailable;
+  final bool activationVerified;
+  final String diagnostic;
+
+  bool get canConfigureNetwork =>
+      stableIdentityAvailable && availableOperations.contains('Configure network');
+}
+
+abstract interface class CameraInitializationAdapter {
+  String get id;
+  int get priority;
+  bool canHandle(CameraDevice device);
+  Future<InitializationReport> assess(CameraDevice device);
+}
+
+/// Selects exactly one highest-priority adapter. Ties are rejected instead of
+/// silently depending on registration order.
+class InitializationAdapterRegistry {
+  InitializationAdapterRegistry(Iterable<CameraInitializationAdapter> adapters)
+      : _adapters = List.unmodifiable(adapters);
+
+  final List<CameraInitializationAdapter> _adapters;
+
+  CameraInitializationAdapter? select(CameraDevice device) {
+    final matches = _adapters.where((adapter) => adapter.canHandle(device)).toList();
+    if (matches.isEmpty) return null;
+    matches.sort((a, b) => b.priority.compareTo(a.priority));
+    if (matches.length > 1 && matches[0].priority == matches[1].priority) {
+      return null;
+    }
+    return matches.first;
+  }
+
+  List<String> get adapterIds => List.unmodifiable(_adapters.map((a) => a.id));
+}
+
+class OnvifInitializationAdapter implements CameraInitializationAdapter {
+  OnvifInitializationAdapter(this._service);
+
+  final OnvifDeviceService _service;
+
+  @override
+  String get id => 'onvif';
+
+  @override
+  int get priority => 10;
+
+  @override
+  bool canHandle(CameraDevice device) => _service.isSafeEndpoint(device);
+
+  @override
+  Future<InitializationReport> assess(CameraDevice device) async {
+    final refreshed = await _service.refresh(device);
+    final reads = <String>[
+      if (refreshed.discoverySources.contains('ONVIF GetDeviceInformation'))
+        'GetDeviceInformation',
+      if (refreshed.discoverySources.contains('ONVIF GetCapabilities'))
+        'GetCapabilities',
+      if (refreshed.discoverySources.contains('ONVIF GetServices'))
+        'GetServices',
+      if (refreshed.discoverySources.contains('ONVIF GetNetworkInterfaces'))
+        'GetNetworkInterfaces',
+      if (refreshed.discoverySources.contains('ONVIF GetDNS')) 'GetDNS',
+    ];
+    final vendor = _vendorName(refreshed.manufacturer, refreshed.model);
+    final stableIdentity = DeviceIdentityMatcher.hasStrongIdentity(refreshed);
+
+    return InitializationReport(
+      status: InitializationStatus.partiallySupported,
+      device: refreshed,
+      vendor: vendor,
+      adapterId: id,
+      verifiedReadOperations: List.unmodifiable(reads),
+      availableOperations: List.unmodifiable([
+        if (refreshed.ipv4ConfigurationKnown) 'Configure network',
+      ]),
+      limitations: const [
+        'Generic ONVIF does not define universal first-time activation.',
+        'Initial password creation requires an authorized vendor workflow.',
+        'A successful request is not proof of a verified configuration change.',
+      ],
+      stableIdentityAvailable: stableIdentity,
+      activationVerified: false,
+      diagnostic: reads.isEmpty
+          ? 'The endpoint was reachable, but no ONVIF read operation was confirmed.'
+          : 'ONVIF device information was refreshed. Activation remains unverified.',
+    );
+  }
+
+  static String _vendorName(String manufacturer, String model) {
+    final value = '$manufacturer $model'.toLowerCase();
+    if (value.contains('cp plus') || value.contains('cp-plus')) return 'CP PLUS';
+    if (value.contains('prama')) return 'Prama';
+    if (value.contains('hikvision')) return 'Hikvision';
+    if (value.contains('dahua')) return 'Dahua';
+    final normalized = manufacturer.trim();
+    return normalized.isEmpty || normalized.toLowerCase() == 'unknown'
+        ? 'Unknown'
+        : normalized;
+  }
+}
+
+class InitializationEngine {
+  InitializationEngine(this._registry);
+  final InitializationAdapterRegistry _registry;
+
+  Future<InitializationReport> assess(CameraDevice device) async {
+    final adapter = _registry.select(device);
+    if (adapter == null) {
+      return InitializationReport(
+        status: InitializationStatus.unsupported,
+        device: device,
+        vendor: OnvifInitializationAdapter._vendorName(
+          device.manufacturer, device.model),
+        adapterId: '',
+        verifiedReadOperations: const [],
+        availableOperations: const [],
+        limitations: const [
+          'No unambiguous protocol adapter is available for this device.',
+          'Unknown devices remain visible; IP address and open ports do not prove vendor support.',
+        ],
+        stableIdentityAvailable: DeviceIdentityMatcher.hasStrongIdentity(device),
+        activationVerified: false,
+        diagnostic: 'No compatible adapter matched the discovered device.',
+      );
+    }
+    try {
+      return await adapter.assess(device);
+    } on OnvifException catch (error) {
+      return InitializationReport(
+        status: InitializationStatus.failed,
+        device: device,
+        vendor: device.manufacturer,
+        adapterId: adapter.id,
+        verifiedReadOperations: const [],
+        availableOperations: const [],
+        limitations: const ['Readiness assessment did not complete. No device settings were changed.'],
+        stableIdentityAvailable: DeviceIdentityMatcher.hasStrongIdentity(device),
+        activationVerified: false,
+        diagnostic: error.message,
+      );
+    }
+  }
+}
