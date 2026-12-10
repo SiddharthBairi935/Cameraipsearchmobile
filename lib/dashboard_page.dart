@@ -57,20 +57,57 @@ class CameraIpSearchApp extends StatelessWidget {
         labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
       ),
       colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: Brightness.dark, surface: surface),
-      appBarTheme: AppBarTheme(backgroundColor: surface, foregroundColor: Color(0xFFF4F4F4), elevation: 0, centerTitle: false),
+      appBarTheme: AppBarTheme(
+        backgroundColor: surface,
+        foregroundColor: const Color(0xFFF4F4F4),
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+        iconTheme: const IconThemeData(size: 22),
+      ),
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
+        margin: const EdgeInsets.only(bottom: 9),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Color(0xFF454545)),
+          side: const BorderSide(color: Color(0xFF414141)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: red,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFFF1F1F1),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          side: const BorderSide(color: Color(0xFF626262)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: const Color(0xFFFF8D98),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: Color(0xFF5A252B),
-        labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+        indicatorColor: const Color(0xFF5A252B),
+        height: 68,
+        labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       ),
+      dividerTheme: const DividerThemeData(color: Color(0xFF454545), thickness: 1, space: 22),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: const Color(0xFF1D1D1D),
