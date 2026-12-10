@@ -1091,19 +1091,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   Future<void> _validateFirmwareCandidate(CameraDevice device) async {
-    final manifestPick = await FilePicker.platform.pickFiles(
-      type: FileType.custom, allowedExtensions: ['json'], withData: true,
+    final manifestPick = await FilePicker.pickFiles(
+      type: FileType.custom, allowedExtensions: ['json'],
     );
-    if (manifestPick == null || manifestPick.files.isEmpty || !mounted) return;
-    final packagePick = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
-    if (packagePick == null || packagePick.files.isEmpty || !mounted) return;
-    final manifestFile = manifestPick.files.single;
-    final packageFile = packagePick.files.single;
+    if (manifestPick.isEmpty || !mounted) return;
+    final packagePick = await FilePicker.pickFiles(type: FileType.any);
+    if (packagePick.isEmpty || !mounted) return;
+    final manifestFile = manifestPick.single;
+    final packageFile = packagePick.single;
     try {
-      if (packageFile.size <= 0) throw const FormatException('Firmware package is empty.');
-      if (packageFile.size > 64 * 1024 * 1024) throw const FormatException('For safety, candidate validation is limited to 64 MiB per package on mobile.');
-      final manifestBytes = manifestFile.bytes ?? (manifestFile.path == null ? null : await File(manifestFile.path!).readAsBytes());
-      if (manifestBytes == null || manifestBytes.length > 1024 * 1024) throw const FormatException('Manifest could not be read or exceeds the 1 MiB limit.');
+      final manifestBytes = await manifestFile.readAsBytes();
+      if (manifestBytes.isEmpty || manifestBytes.length > 1024 * 1024) throw const FormatException('Manifest could not be read or exceeds the 1 MiB limit.');
       final decoded = jsonDecode(utf8.decode(manifestBytes));
       if (decoded is! Map<String, dynamic>) throw const FormatException('Manifest must be a JSON object.');
       final manifest = FirmwarePackageManifest.fromJson(decoded);
@@ -1126,14 +1124,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       ));
       series.dispose(); revision.dispose(); region.dispose();
       if (targetValues == null || !mounted) return;
-      final stream = packageFile.readStream ??
-          (packageFile.path == null ? null : File(packageFile.path!).openRead());
-      if (stream == null) throw const FormatException('The selected package does not expose a readable stream on this platform.');
+      final packageLengthOnDisk = await packageFile.length();
+      if (packageLengthOnDisk == null || packageLengthOnDisk <= 0) throw const FormatException('Firmware package is empty or its size could not be determined.');
+      if (packageLengthOnDisk > 64 * 1024 * 1024) throw const FormatException('For safety, candidate validation is limited to 64 MiB per package on mobile.');
+      final stream = packageFile.readAsByteStream();
       final digestSink = _FirmwareDigestSink();
       final digestInput = sha256.startChunkedConversion(digestSink);
       var packageLength = 0;
       await for (final chunk in stream) {
-        packageLength += chunk.length.toInt();
+        packageLength += chunk.length;
         if (packageLength > 64 * 1024 * 1024) {
           digestInput.close();
           throw const FormatException('Firmware package exceeds the 64 MiB mobile validation limit.');
