@@ -36,15 +36,36 @@ class ActivationProbeResult {
   final String evidence;
 }
 
+class NetworkInitializationRequest {
+  const NetworkInitializationRequest({
+    required this.useDhcp,
+    this.address = '',
+    this.subnetMask = '',
+    this.gateway = '',
+    this.configureDns = false,
+    this.dnsFromDhcp = true,
+    this.dnsServers = const [],
+  });
+  final bool useDhcp;
+  final String address;
+  final String subnetMask;
+  final String gateway;
+  final bool configureDns;
+  final bool dnsFromDhcp;
+  final List<String> dnsServers;
+}
+
 class InitializationExecutionResult {
   const InitializationExecutionResult({
     required this.status,
     required this.verified,
     required this.evidence,
+    this.device,
   });
   final InitializationStatus status;
   final bool verified;
   final String evidence;
+  final CameraDevice? device;
 }
 
 class InitializationReport {
@@ -86,6 +107,10 @@ abstract interface class CameraInitializationAdapter {
   Future<InitializationExecutionResult> initialize(
     CameraDevice device,
     InitializationCredentials credentials,
+  );
+  Future<InitializationExecutionResult> configureNetwork(
+    CameraDevice device,
+    NetworkInitializationRequest request,
   );
   Future<InitializationReport> assess(CameraDevice device);
 }
@@ -143,6 +168,79 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
         verified: false,
         evidence: 'Generic ONVIF cannot universally create initial credentials or activate cameras.',
       );
+
+  @override
+  Future<InitializationExecutionResult> configureNetwork(
+    CameraDevice device,
+    NetworkInitializationRequest request,
+  ) async {
+    if (!DeviceIdentityMatcher.hasStrongIdentity(device)) {
+      throw const OnvifException(
+        'Network configuration is blocked until a stable MAC address or serial-number/manufacturer identity is available.',
+      );
+    }
+
+    var current = device;
+    final network = request.useDhcp
+        ? await _service.setDhcp(current, enabled: true)
+        : await _service.applyStaticIpv4(
+            current,
+            address: request.address,
+            subnetMask: request.subnetMask,
+            gateway: request.gateway,
+          );
+    if (!network.verified) {
+      return InitializationExecutionResult(
+        status: InitializationStatus.partiallySupported,
+        verified: false,
+        evidence: network.message,
+        device: network.device,
+      );
+    }
+    current = network.device;
+
+    if (request.configureDns) {
+      final dns = await _service.setDns(
+        current,
+        fromDhcp: request.dnsFromDhcp,
+        servers: request.dnsFromDhcp ? const [] : request.dnsServers,
+      );
+      if (!dns.verified) {
+        return InitializationExecutionResult(
+          status: InitializationStatus.partiallySupported,
+          verified: false,
+          evidence: 'Network address configuration was verified, but DNS was not: ${dns.message}',
+          device: dns.device,
+        );
+      }
+      current = dns.device;
+    }
+
+    final refreshed = await _service.refresh(current);
+    final addressVerified = request.useDhcp
+        ? refreshed.ipv4ConfigurationKnown && refreshed.ipv4DhcpEnabled
+        : refreshed.ipv4ConfigurationKnown &&
+            refreshed.ipv4Address == request.address.trim() &&
+            refreshed.ipv4SubnetMask == request.subnetMask.trim() &&
+            refreshed.ipv4DhcpEnabled == false &&
+            (request.gateway.trim().isEmpty ||
+                refreshed.ipv4Gateway == request.gateway.trim());
+    final dnsVerified = !request.configureDns ||
+        (request.dnsFromDhcp
+            ? refreshed.ipv4DnsServer.isNotEmpty
+            : request.dnsServers.every((server) =>
+                server == refreshed.ipv4DnsServer ||
+                refreshed.discoverySources.contains('ONVIF GetDNS')));
+    final verified = addressVerified && dnsVerified;
+    return InitializationExecutionResult(
+      status: InitializationStatus.partiallySupported,
+      verified: verified,
+      evidence: verified
+          ? 'Requested network configuration was independently read back. Camera activation remains a separate, unverified step.'
+          : 'The camera responded, but the final network read-back did not prove every requested field. Activation remains unverified.',
+      device: refreshed,
+    );
+  }
 
   @override
   Future<InitializationReport> assess(CameraDevice device) async {
