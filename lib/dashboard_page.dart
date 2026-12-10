@@ -24,6 +24,7 @@ import 'services/credential_vault.dart';
 import 'services/operation_compatibility.dart';
 import 'services/camera_web_endpoint_detector.dart';
 import 'services/device_identity_matcher.dart';
+import 'services/reachability_presentation.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -1345,19 +1346,21 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
   }
 
-  bool _isNotReachable(String status) {
-    final value = status.trim().toLowerCase();
-    return value == 'no response' || value == 'unreachable' || value == 'not reachable';
-  }
+  bool _isNotReachable(String status) => ReachabilityPresentation.isNotReachable(status);
 
-  String _reachabilityLabel(String status) =>
-      _isNotReachable(status) ? 'Not reachable' : status;
+  String _reachabilityLabel(String status) => ReachabilityPresentation.label(status);
 
   Color _reachabilityColor(String status) {
-    if (status.trim().toLowerCase() == 'reachable') return const Color(0xFF74D9A2);
-    if (_isNotReachable(status)) return const Color(0xFFFF858F);
-    if (status.toLowerCase().contains('permission')) return const Color(0xFFE6B45D);
-    return const Color(0xFFBDBDBD);
+    switch (ReachabilityPresentation.state(status)) {
+      case ReachabilityVisualState.reachable:
+        return const Color(0xFF74D9A2);
+      case ReachabilityVisualState.notReachable:
+        return const Color(0xFFFF858F);
+      case ReachabilityVisualState.permissionRequired:
+        return const Color(0xFFE6B45D);
+      case ReachabilityVisualState.unknown:
+        return const Color(0xFFBDBDBD);
+    }
   }
 
   Widget _statusPill(String label, Color color) => Container(
