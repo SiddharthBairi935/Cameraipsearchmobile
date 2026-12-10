@@ -10,6 +10,43 @@ enum InitializationStatus {
   failed,
 }
 
+enum ActivationProbeStatus {
+  unknown,
+  alreadyInitialized,
+  activationRequired,
+  authenticationRequired,
+  unsupported,
+  failed,
+}
+
+class InitializationCredentials {
+  const InitializationCredentials({required this.username, required this.password});
+  final String username;
+  final String password;
+}
+
+class ActivationProbeResult {
+  const ActivationProbeResult({
+    required this.status,
+    required this.authoritative,
+    required this.evidence,
+  });
+  final ActivationProbeStatus status;
+  final bool authoritative;
+  final String evidence;
+}
+
+class InitializationExecutionResult {
+  const InitializationExecutionResult({
+    required this.status,
+    required this.verified,
+    required this.evidence,
+  });
+  final InitializationStatus status;
+  final bool verified;
+  final String evidence;
+}
+
 class InitializationReport {
   const InitializationReport({
     required this.status,
@@ -21,6 +58,7 @@ class InitializationReport {
     required this.limitations,
     required this.stableIdentityAvailable,
     required this.activationVerified,
+    required this.activationProbeStatus,
     this.diagnostic = '',
   });
 
@@ -33,6 +71,7 @@ class InitializationReport {
   final List<String> limitations;
   final bool stableIdentityAvailable;
   final bool activationVerified;
+  final ActivationProbeStatus activationProbeStatus;
   final String diagnostic;
 
   bool get canConfigureNetwork =>
@@ -43,6 +82,11 @@ abstract interface class CameraInitializationAdapter {
   String get id;
   int get priority;
   bool canHandle(CameraDevice device);
+  Future<ActivationProbeResult> probeActivation(CameraDevice device);
+  Future<InitializationExecutionResult> initialize(
+    CameraDevice device,
+    InitializationCredentials credentials,
+  );
   Future<InitializationReport> assess(CameraDevice device);
 }
 
@@ -82,6 +126,25 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
   bool canHandle(CameraDevice device) => _service.isSafeEndpoint(device);
 
   @override
+  Future<ActivationProbeResult> probeActivation(CameraDevice device) async =>
+      const ActivationProbeResult(
+        status: ActivationProbeStatus.unsupported,
+        authoritative: false,
+        evidence: 'ONVIF does not define universal first-time activation.',
+      );
+
+  @override
+  Future<InitializationExecutionResult> initialize(
+    CameraDevice device,
+    InitializationCredentials credentials,
+  ) async =>
+      const InitializationExecutionResult(
+        status: InitializationStatus.unsupported,
+        verified: false,
+        evidence: 'Generic ONVIF cannot universally create initial credentials or activate cameras.',
+      );
+
+  @override
   Future<InitializationReport> assess(CameraDevice device) async {
     final refreshed = await _service.refresh(device);
     final reads = <String>[
@@ -97,6 +160,7 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
     ];
     final vendor = _vendorName(refreshed.manufacturer, refreshed.model);
     final stableIdentity = DeviceIdentityMatcher.hasStrongIdentity(refreshed);
+    final activationProbe = await probeActivation(refreshed);
 
     return InitializationReport(
       status: InitializationStatus.partiallySupported,
@@ -113,7 +177,9 @@ class OnvifInitializationAdapter implements CameraInitializationAdapter {
         'A successful request is not proof of a verified configuration change.',
       ],
       stableIdentityAvailable: stableIdentity,
-      activationVerified: false,
+      activationVerified: activationProbe.authoritative &&
+          activationProbe.status == ActivationProbeStatus.alreadyInitialized,
+      activationProbeStatus: activationProbe.status,
       diagnostic: reads.isEmpty
           ? 'The endpoint was reachable, but no ONVIF read operation was confirmed.'
           : 'ONVIF device information was refreshed. Activation remains unverified.',
@@ -154,6 +220,7 @@ class InitializationEngine {
         ],
         stableIdentityAvailable: DeviceIdentityMatcher.hasStrongIdentity(device),
         activationVerified: false,
+        activationProbeStatus: ActivationProbeStatus.unknown,
         diagnostic: 'No compatible adapter matched the discovered device.',
       );
     }
@@ -170,6 +237,7 @@ class InitializationEngine {
         limitations: const ['Readiness assessment did not complete. No device settings were changed.'],
         stableIdentityAvailable: DeviceIdentityMatcher.hasStrongIdentity(device),
         activationVerified: false,
+        activationProbeStatus: ActivationProbeStatus.failed,
         diagnostic: error.message,
       );
     }
