@@ -8,7 +8,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'models/camera_device.dart';
 import 'models/operation_history_entry.dart';
 import 'services/device_discovery_service.dart';
@@ -24,6 +23,10 @@ import 'services/credential_vault.dart';
 import 'services/operation_compatibility.dart';
 import 'services/camera_web_endpoint_detector.dart';
 import 'services/device_identity_matcher.dart';
+import 'services/reachability_presentation.dart';
+import 'services/initialization_readback.dart';
+import 'services/initialization_engine.dart';
+import 'widgets/camera_setup_webview_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -44,21 +47,69 @@ class CameraIpSearchApp extends StatelessWidget {
       useMaterial3: true,
       brightness: Brightness.dark,
       scaffoldBackgroundColor: canvas,
+      visualDensity: VisualDensity.standard,
+      fontFamily: 'Roboto',
+      textTheme: const TextTheme(
+        headlineSmall: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.35),
+        titleLarge: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        bodyLarge: TextStyle(fontSize: 14, height: 1.4),
+        bodyMedium: TextStyle(fontSize: 13, height: 1.35),
+        bodySmall: TextStyle(fontSize: 12, height: 1.35),
+        labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
       colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: Brightness.dark, surface: surface),
-      appBarTheme: AppBarTheme(backgroundColor: surface, foregroundColor: Color(0xFFF4F4F4), elevation: 0, centerTitle: false),
+      appBarTheme: AppBarTheme(
+        backgroundColor: surface,
+        foregroundColor: const Color(0xFFF4F4F4),
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+        iconTheme: const IconThemeData(size: 22),
+      ),
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
+        margin: const EdgeInsets.only(bottom: 9),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Color(0xFF454545)),
+          side: const BorderSide(color: Color(0xFF414141)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: red,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFFF1F1F1),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          side: const BorderSide(color: Color(0xFF626262)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: const Color(0xFFFF8D98),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: Color(0xFF5A252B),
-        labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+        indicatorColor: const Color(0xFF5A252B),
+        height: 68,
+        labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       ),
+      dividerTheme: const DividerThemeData(color: Color(0xFF454545), thickness: 1, space: 22),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: const Color(0xFF1D1D1D),
@@ -81,6 +132,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserver {
   late final DeviceDiscoveryService discovery;
+  late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
@@ -100,8 +152,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final onvifService = OnvifDeviceService(requestCredentials: _credentials);
+    initializationEngine = InitializationEngine(
+      InitializationAdapterRegistry([OnvifInitializationAdapter(onvifService)]),
+    );
     discovery = DeviceDiscoveryService(
-      onvifService: OnvifDeviceService(requestCredentials: _credentials),
+      onvifService: onvifService,
       onOperation: (operation, target, outcome, details) =>
           unawaited(_record(operation, target, outcome, details)),
     );
@@ -184,7 +240,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     List<CredentialAccount> accounts;
     try { accounts = await credentialVault.listAccounts(); }
     catch (error) { _msg('Could not access secure credential storage: $error'); return; }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await showDialog<void>(context: context,
       builder: (context) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
         title: const Text('Saved camera credentials'),
@@ -215,7 +273,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         includeLoopback: false,
         includeLinkLocal: true,
       );
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         interfaces = found;
         interfaceName = found.isEmpty ? null : found.first.name;
@@ -231,7 +291,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   // Device observations are session-only. The discovery service owns the
   // in-memory live set; this listener never writes a snapshot to disk.
   void _changed() {
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final liveKeys = discovery.devices.map(_key).toSet();
     selected.removeWhere((key) => !liveKeys.contains(key));
     if (focusedDeviceKey != null && !liveKeys.contains(focusedDeviceKey)) {
@@ -358,23 +420,19 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await discovery.cancelDiscovery();
     }
 
-    // Enrich an ONVIF candidate before opening setup. A camera that does not
-    // expose ONVIF yet must still be eligible for the guided web-setup path.
-    var target = device;
-    final hasOnvif = device.discoverySources.any((source) => source.startsWith('ONVIF')) &&
-        device.deviceServiceUrl.isNotEmpty;
-    if (hasOnvif) {
-      try {
-        await discovery.refreshDeviceInfo(device);
-        target = discovery.devices.firstWhere(
-          (candidate) => candidate.ipAddress == device.ipAddress,
-          orElse: () => device,
-        );
-      } catch (error) {
-        await diagnostics.log('warning',
-            'Pre-initialization ONVIF enrichment unavailable for ${device.ipAddress}: $error');
-      }
-    }
+    // Run the same adapter-selection and capability-assessment workflow used
+    // by the initialization subsystem. Unknown/non-ONVIF devices remain eligible
+    // for their documented camera web setup path.
+    final assessment = await initializationEngine.assess(device);
+    final target = assessment.device;
+    await _record(
+      'Initialization capability assessment',
+      target.ipAddress,
+      assessment.status.name,
+      'Adapter: ${assessment.adapterId.isEmpty ? 'none' : assessment.adapterId}; '
+      'verified reads: ${assessment.verifiedReadOperations.isEmpty ? 'none' : assessment.verifiedReadOperations.join(', ')}; '
+      'limitations: ${assessment.limitations.join(' | ')}',
+    );
 
     // Probe actual HTTP(S) responses instead of assuming that an open TCP
     // port serves a browser UI. TLS validation remains enabled; redirects
@@ -391,101 +449,144 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final uri = endpoint.uri;
     final hasStrongIdentity = DeviceIdentityMatcher.hasStrongIdentity(target);
-
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!opened) {
-      _msg('Could not open the camera setup page at $uri.');
-      await _record('Device initialization', target.ipAddress, 'Failed',
-          'The system browser could not open the detected camera web endpoint.');
-      return;
-    }
-
-    await _record('Device initialization', target.ipAddress, 'Setup opened',
-        'Opened validated HTTP(S) endpoint $uri (HTTP status ${endpoint.statusCode}) in the system browser. Activation and configuration are not inferred.');
-    if (!mounted) return;
-    final completed = await showDialog<bool>(
+    if (!mounted) {
+        return;
+      }
+    final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Initialize device'),
+        title: const Text('Setup preflight'),
         content: Text(
-          'Complete the camera\'s first-time activation or setup in the browser, then return here and verify it.\n\n'
-          'Device: ${target.ipAddress} · ${target.manufacturer} · ${target.model}\n'
-          'Setup page: $uri\n\n'
-          '${hasStrongIdentity
-              ? 'Oxita will rediscover the camera and match its MAC address, stable ONVIF endpoint, or serial number together with manufacturer.'
-              : 'This device has no stable MAC address, ONVIF endpoint, or serial-number/manufacturer pair yet. Oxita can check whether the IP responds again, but cannot prove it is the same physical camera if its address changes.'}',
+          'Oxita found a responding camera setup page. Review the target before opening it.\n\n'
+          'Device: ${target.ipAddress}\n'
+          'Manufacturer / model: ${target.manufacturer} / ${target.model}\n'
+          'Network interface: ${target.interfaceName.isEmpty ? (interfaceName ?? 'All active interfaces') : target.interfaceName}\n'
+          'Observed TCP ports: ${target.openPorts.isEmpty ? 'Not reported' : target.openPorts.join(', ')}\n'
+          'Capability status: ${assessment.status.name}\n'
+          'Protocol adapter: ${assessment.adapterId.isEmpty ? 'No matching adapter' : assessment.adapterId}\n'
+          'Verified ONVIF reads: ${assessment.verifiedReadOperations.isEmpty ? 'None' : assessment.verifiedReadOperations.join(', ')}\n'
+          'Activation probe: ${assessment.activationProbeStatus.name}\n'
+          'Activation verified: ${assessment.activationVerified ? 'Yes' : 'No'}\n'
+          'Limitations: ${assessment.limitations.join(' | ')}\n'
+          'Setup URL: $uri\n\n'
+          'The camera will perform its own documented activation. Oxita will not guess credentials or mark activation successful just because this page opens.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Not finished')),
-          FilledButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Setup complete — verify')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton.icon(onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.open_in_browser), label: const Text('Open camera setup')),
         ],
       ),
     );
-    if (completed != true || !mounted) {
-      await _record('Device initialization', target.ipAddress, 'Verification pending',
-          'The setup page was closed without requesting post-setup verification.');
+    if (proceed != true || !mounted) {
       return;
     }
 
-    await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
-    for (var attempt = 0; attempt < 60 && discovery.isScanning; attempt++) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      if (!mounted) return;
-    }
-    if (discovery.isScanning) {
-      await discovery.cancelDiscovery();
-      await _record('Device initialization verification', target.ipAddress, 'Timed out',
-          'Discovery did not finish within the verification window. Initialization remains unverified.');
-      _msg('Verification timed out. Run discovery again; initialization remains unverified.');
-      return;
-    }
-
-    await Future.delayed(const Duration(seconds: 2));
-    final candidates = discovery.devices.where((candidate) =>
-        candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
-    for (final candidate in candidates) {
-      if (!mounted) return;
-      if (DeviceIdentityMatcher.matches(target, candidate)) continue;
-      try {
-        await discovery.refreshDeviceInfo(candidate);
-      } catch (error) {
-        await diagnostics.log('warning',
-            'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
-      }
-    }
+    final completed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CameraSetupWebViewPage(
+          uri: uri,
+          title: 'Camera setup · ${target.ipAddress}',
+        ),
+      ),
+    );
+    await _record(
+      'Device initialization',
+      target.ipAddress,
+      completed == true ? 'Setup page completed' : 'Verification pending',
+      completed == true
+          ? 'The in-app camera setup surface was closed by the user. Device-side activation still requires independent verification.'
+          : 'The in-app camera setup surface was closed without requesting post-setup verification.',
+    );
+    if (completed != true || !mounted) return;
 
     CameraDevice? matched;
-    if (hasStrongIdentity) {
-      for (final candidate in discovery.devices) {
-        if (DeviceIdentityMatcher.matches(target, candidate)) {
-          matched = candidate;
-          break;
+    var verificationTimedOut = false;
+    for (var round = 1; round <= 3 && matched == null; round++) {
+      if (!mounted) {
+        return;
+      }
+      if (mounted) {
+        setState(() => reachabilityProgress =
+            'Post-setup verification · discovery attempt $round of 3');
+      }
+      await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
+      for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        if (!mounted) {
+        return;
+      }
+      }
+      if (discovery.isScanning) {
+        await discovery.cancelDiscovery();
+        verificationTimedOut = true;
+        break;
+      }
+
+      // Give late multicast responses a short grace period before deciding
+      // that the camera has not reappeared on this interface.
+      await Future.delayed(const Duration(seconds: 2));
+      final candidates = discovery.devices.where((candidate) =>
+          candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
+      for (final candidate in candidates) {
+        if (!mounted) {
+        return;
+      }
+        if (DeviceIdentityMatcher.matches(target, candidate)) continue;
+        try {
+          await discovery.refreshDeviceInfo(candidate);
+        } catch (error) {
+          await diagnostics.log('warning',
+              'Post-setup identity refresh failed for ${candidate.ipAddress}: $error');
         }
       }
-    } else {
-      // Same-IP rediscovery is useful evidence of reachability only. It is
-      // deliberately not promoted to physical-device identity or activation.
-      for (final candidate in discovery.devices) {
-        if (candidate.ipAddress == target.ipAddress &&
-            candidate.interfaceName == target.interfaceName) {
-          matched = candidate;
-          break;
+
+      if (hasStrongIdentity) {
+        for (final candidate in discovery.devices) {
+          if (DeviceIdentityMatcher.matches(target, candidate)) {
+            matched = candidate;
+            break;
+          }
         }
+      } else {
+        // Same-IP rediscovery is reachability evidence only, not physical identity.
+        for (final candidate in discovery.devices) {
+          if (candidate.ipAddress == target.ipAddress &&
+              candidate.interfaceName == target.interfaceName) {
+            matched = candidate;
+            break;
+          }
+        }
+      }
+      if (matched == null && round < 3) {
+        _msg('Camera not matched yet. Retrying discovery on the selected interface…');
+        await Future.delayed(const Duration(milliseconds: 1200));
       }
     }
+    if (mounted) setState(() => reachabilityProgress = '');
 
     if (matched == null) {
-      await _record('Device initialization verification', target.ipAddress, 'Not verified',
+      await _record('Device initialization verification', target.ipAddress,
+          verificationTimedOut ? 'Timed out' : 'Not verified',
           hasStrongIdentity
-              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer.'
-              : 'The IP did not reappear after setup; no strong identity evidence was available.');
+              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer after up to three discovery attempts.'
+              : 'The IP did not reappear after up to three discovery attempts; no strong identity evidence was available.');
       _msg('The camera could not be verified after setup. Initialization remains unverified.');
       return;
     }
 
     await discovery.refreshDeviceInfo(matched);
+    final refreshed = discovery.devices.firstWhere(
+      (candidate) => DeviceIdentityMatcher.matches(target, candidate),
+      orElse: () => matched!,
+    );
+    final readback = InitializationReadback.compare(target, refreshed);
+    await _record(
+      'Device initialization network read-back',
+      refreshed.ipAddress,
+      readback.hasComparableFields ? 'Read-back captured' : 'Read-back incomplete',
+      readback.summary,
+    );
     if (!hasStrongIdentity) {
       await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
           'The same IP responded on the selected interface, but no stable MAC, ONVIF endpoint, or serial-number/manufacturer pair was available. Physical identity and activation remain unverified.');
@@ -654,9 +755,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         return;
       }
     }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await _record('Static IPv4 preview', d.ipAddress, 'Validated', 'Local validation passed for proposed address ${values[0]}; no camera request was sent.');
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await showDialog<void>(context: context, builder: (context) => AlertDialog(
       title: const Text('Static IPv4 preview'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -830,7 +935,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         return;
       }
     }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
       content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating the current live device view.'),
@@ -968,7 +1075,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         '${r.target.currentAddress} → ${r.target.proposedAddress}\n${r.state.name}: ${r.message}').join('\n\n');
       await _record('IP assignment plan', 'Selected devices', 'Previewed',
           '${plan.targets.length} proposed address(es); $ready passed preflight. No changes sent.');
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final apply = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Assignment plan · preflight'),
         content: SizedBox(width: 560, child: SingleChildScrollView(child: SelectableText(
@@ -1108,7 +1217,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final series = TextEditingController();
       final revision = TextEditingController();
       final region = TextEditingController();
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final targetValues = await showDialog<List<String>>(context: context, builder: (context) => AlertDialog(
         title: const Text('Confirm camera hardware identity'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1152,7 +1263,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await _record('Firmware candidate validation', device.ipAddress,
         result.candidateValidated ? 'Candidate validated' : 'Rejected',
         '${packageFile.name}: ${result.message}');
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       await showDialog<void>(context: context, builder: (context) => AlertDialog(
         title: Text(result.candidateValidated ? 'Candidate integrity matched' : 'Candidate rejected'),
         content: Text('${packageFile.name}\n\n${result.message}\n\nThis validates metadata and SHA-256 only. It does not verify a vendor signature, authorize installation or enable flashing.'),
@@ -1199,6 +1312,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             ]),
             Expanded(child: TabBarView(children: [
               ListView(padding: const EdgeInsets.all(16), children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _statusPill(
+                    d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus),
+                    d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 ...[
                   ['Device type', DeviceClassifier.classify(d).label],
                   ['Confidence', DeviceClassifier.classify(d).confidenceLabel],
@@ -1206,7 +1327,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   ['Firmware',d.firmwareVersion],['Activation',d.activationState],
                   ['Interface',d.interfaceName],['Sources',d.discoverySources.join(', ')],
                   ['Last seen',d.lastSeen?.toLocal().toString() ?? ''],
-                  ['Reachability',d.reachabilityStatus],['Checked at',d.reachabilityCheckedAt],
+                  ['Reachability',_reachabilityLabel(d.reachabilityStatus)],['Checked at',d.reachabilityCheckedAt],
                   ['ONVIF endpoint',d.onvifEndpoint],['Service URL',d.deviceServiceUrl],
                   ['Capabilities',d.capabilities.join(', ')],['Network interfaces',d.networkSummary],
                   ['Camera IPv4',d.ipv4Address],['Subnet mask',d.ipv4SubnetMask],
@@ -1214,6 +1335,20 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   ['DHCP',d.ipv4ConfigurationKnown ? (d.ipv4DhcpEnabled ? 'Enabled' : 'Disabled') : 'Unknown'],
                   ['Open TCP ports',d.openPorts.join(', ')],
                 ].map((e) => _detail(e[0], e[1])),
+                if (_isNotReachable(d.reachabilityStatus)) Card(
+                  color: const Color(0xFF3B2025),
+                  child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(children: [Icon(Icons.warning_amber_rounded, color: Color(0xFFFF858F), size: 19), SizedBox(width: 8), Text('How to make this device reachable', style: TextStyle(color: Color(0xFFFFA0A7), fontWeight: FontWeight.w800))]),
+                      const SizedBox(height: 8),
+                      const Text('1. Confirm camera power and PoE, then check Ethernet link/activity lights.\n2. Select the network interface connected to the camera.\n3. Verify the camera IP and that your phone/PC is on a compatible subnet.\n4. Check duplicate IP addresses and router/VLAN/firewall isolation.\n5. If the camera uses a factory static IP, consult its model manual before changing your adapter settings.', style: TextStyle(height: 1.45)),
+                      const SizedBox(height: 8),
+                      Text('No tested TCP service responded. A firewall or disabled service can cause this result; it does not prove the camera is powered off.', style: TextStyle(color: muted, fontSize: 11, height: 1.35)),
+                      Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_reachability()); }, icon: const Icon(Icons.network_check, size: 16), label: const Text('Check reachability again'))),
+                    ],
+                  )),
+                ),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   FilledButton.icon(onPressed: () {
@@ -1272,7 +1407,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final checked = selected.contains(_key(d));
     final classification = DeviceClassifier.classify(d);
     final label = d.userLabel.isEmpty ? d.ipAddress : d.userLabel;
-    final state = d.isCandidate ? 'Unverified candidate' : d.reachabilityStatus;
+    final state = d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus);
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       child: InkWell(
@@ -1296,13 +1431,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   const SizedBox(height: 2),
                   Text('${d.ipAddress}  ·  ${d.manufacturer} ${d.model}'.trim(),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: muted, fontSize: 11)),
+                      // Explicit high-contrast text prevents platform/theme defaults from
+                      // rendering scanned IP addresses black on the dark device card.
+                      style: const TextStyle(color: Color(0xFFF4F4F4), fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 3),
                   Wrap(spacing: 6, runSpacing: 3, children: [
                     _statusPill(classification.label, classification.confidenceLabel == 'Verified'
-                        ? const Color(0xFF2E7D5B) : const Color(0xFF555555)),
-                    _statusPill(state, d.isCandidate ? const Color(0xFF765A2C) :
-                        (d.reachabilityStatus == 'Reachable' ? const Color(0xFF2E7D5B) : const Color(0xFF555555))),
+                        ? const Color(0xFF74D9A2) : const Color(0xFFBDBDBD)),
+                    _statusPill(state, d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus)),
                   ]),
                 ]),
               ),
@@ -1320,11 +1456,31 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
   }
 
+  bool _isNotReachable(String status) => ReachabilityPresentation.isNotReachable(status);
+
+  String _reachabilityLabel(String status) => ReachabilityPresentation.label(status);
+
+  Color _reachabilityColor(String status) {
+    switch (ReachabilityPresentation.state(status)) {
+      case ReachabilityVisualState.reachable:
+        return const Color(0xFF74D9A2);
+      case ReachabilityVisualState.notReachable:
+        return const Color(0xFFFF858F);
+      case ReachabilityVisualState.permissionRequired:
+        return const Color(0xFFE6B45D);
+      case ReachabilityVisualState.unknown:
+        return const Color(0xFFBDBDBD);
+    }
+  }
+
   Widget _statusPill(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: .22), borderRadius: BorderRadius.circular(5)),
-    child: Text(label, style: TextStyle(color: color == const Color(0xFF555555) ? const Color(0xFFD0D0D0) : const Color(0xFFE8E8E8),
-        fontSize: 9, fontWeight: FontWeight.w700)),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .13),
+      border: Border.all(color: color.withValues(alpha: .38)),
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800)),
   );
 
   Widget _heading(String title,String subtitle)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1642,7 +1798,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (confirmed != true || !mounted) return;
     try {
       final content = await diagnostics.buildSupportBundle(history: historyEntries, deviceCount: discovery.devices.length);
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final share = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
