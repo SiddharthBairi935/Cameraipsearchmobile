@@ -461,7 +461,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         ],
       ),
     );
-    if (proceed != true || !mounted) return;
+    if (proceed != true || !mounted) {
+      return;
+    }
 
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
