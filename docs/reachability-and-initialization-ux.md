@@ -18,18 +18,26 @@ When a device is not reachable, show camera power/PoE and link checks, selected 
 1. Select a current live candidate.
 2. Refresh available ONVIF identity and network information.
 3. Probe and validate an HTTP(S) setup endpoint on the selected device host.
-4. Open the camera's own setup page. The current mobile workflow opens the system browser; embedded webview parity remains a follow-up and must not weaken TLS or host restrictions.
+4. Open the camera's own setup page in the in-app WebView. Main-frame navigation is restricted to the exact selected camera host and HTTP/HTTPS schemes; user-info URLs and external hosts are blocked. TLS certificate errors are not bypassed. The platform may still restrict local HTTP content; do not weaken OS-wide transport security to make a particular camera load.
 5. Ask the user to return after completing the camera's documented setup.
-6. Start fresh discovery on the selected interface and match stable identity evidence.
+6. Start fresh discovery on the selected interface and match stable identity evidence. After identity matching, refresh ONVIF device information and record a network read-back comparison for IP address, subnet mask, gateway, DNS and DHCP when both baseline and fresh values are known.
 7. Report identity match, reachability-only, no match or timeout distinctly. Never infer activation from a page launch or same-IP response.
 
 ## Vendor activation
 
 Do not send undocumented vendor activation requests. Add vendor-specific activation only from official protocol/SDK documentation or an authorized SDK, with tests and explicit model/firmware coverage. Generic ONVIF support does not imply first-time activation support.
 
+## Native vendor adapters
+
+The mobile app must not pretend that a desktop vendor SDK is portable to Android/iOS. Each adapter must declare its supported platform, vendor, model family and firmware range; use only an official, licensed SDK/API; and return an explicit unsupported result outside that matrix. Shared initialization verification remains separate from vendor activation. The desktop C++ repository already has a `CameraInitializationAdapter` interface and ambiguity-safe registry; a concrete vendor adapter is not enabled until SDK access, license review and model/firmware tests are complete.
+
+## Physical validation matrix
+
+Record, for every tested camera: vendor, exact model, hardware revision, firmware build, reset/activation state, PoE/power method, switch/VLAN, client OS and version, interface/subnet, discovery protocol, setup URL/scheme, activation result, post-setup identity evidence, and network read-back (IP/mask/gateway/DNS/DHCP). Include a no-camera simulator/fixture test for protocol parsers, but never count it as physical vendor validation. Test successful activation, already-active, wrong password, unsupported model, timeout, changed IP, DHCP/static transitions, blocked ports, certificate errors and legacy browser pages.
+
 ## Validation
 
-Run dart format, flutter analyze and flutter test. Verify on Android and iOS physical devices, including permission denial, background/foreground, interface changes, IP change after setup, and unavailable/legacy camera web pages.
+Run dart format, flutter analyze and flutter test. Verify on Android and iOS physical devices, including permission denial, background/foreground, interface changes, IP change after setup, and unavailable/legacy camera web pages. Verify that external-host redirects are blocked and invalid TLS certificates are never silently accepted.
 
 
 ## Vendor-specific activation evidence reviewed (2026-12-10)
