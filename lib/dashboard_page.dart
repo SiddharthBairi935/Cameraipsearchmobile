@@ -1407,8 +1407,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   const SizedBox(height: 3),
                   Wrap(spacing: 6, runSpacing: 3, children: [
                     _statusPill(classification.label, classification.confidenceLabel == 'Verified'
-                        ? const Color(0xFF2E7D5B) : const Color(0xFF555555)),
-                    _statusPill(state, d.isCandidate ? const Color(0xFFB88A42) : _reachabilityColor(d.reachabilityStatus)),
+                        ? const Color(0xFF74D9A2) : const Color(0xFFBDBDBD)),
+                    _statusPill(state, d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus)),
                   ]),
                 ]),
               ),
