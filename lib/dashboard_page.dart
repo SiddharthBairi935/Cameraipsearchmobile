@@ -233,7 +233,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     List<CredentialAccount> accounts;
     try { accounts = await credentialVault.listAccounts(); }
     catch (error) { _msg('Could not access secure credential storage: $error'); return; }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await showDialog<void>(context: context,
       builder: (context) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
         title: const Text('Saved camera credentials'),
@@ -264,7 +266,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         includeLoopback: false,
         includeLinkLocal: true,
       );
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         interfaces = found;
         interfaceName = found.isEmpty ? null : found.first.name;
@@ -280,7 +284,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   // Device observations are session-only. The discovery service owns the
   // in-memory live set; this listener never writes a snapshot to disk.
   void _changed() {
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final liveKeys = discovery.devices.map(_key).toSet();
     selected.removeWhere((key) => !liveKeys.contains(key));
     if (focusedDeviceKey != null && !liveKeys.contains(focusedDeviceKey)) {
@@ -440,7 +446,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final uri = endpoint.uri;
     final hasStrongIdentity = DeviceIdentityMatcher.hasStrongIdentity(target);
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -475,7 +483,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
     await _record('Device initialization', target.ipAddress, 'Setup opened',
         'Opened validated HTTP(S) endpoint $uri (HTTP status ${endpoint.statusCode}) in the system browser. Activation and configuration are not inferred.');
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final completed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -505,13 +515,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     CameraDevice? matched;
     var verificationTimedOut = false;
     for (var round = 1; round <= 3 && matched == null; round++) {
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       if (mounted) setState(() => reachabilityProgress =
           'Post-setup verification · discovery attempt $round of 3');
       await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
       for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
         await Future.delayed(const Duration(milliseconds: 200));
-        if (!mounted) return;
+        if (!mounted) {
+        return;
+      }
       }
       if (discovery.isScanning) {
         await discovery.cancelDiscovery();
@@ -525,7 +539,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final candidates = discovery.devices.where((candidate) =>
           candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
       for (final candidate in candidates) {
-        if (!mounted) return;
+        if (!mounted) {
+        return;
+      }
         if (DeviceIdentityMatcher.matches(target, candidate)) continue;
         try {
           await discovery.refreshDeviceInfo(candidate);
@@ -738,9 +754,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         return;
       }
     }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await _record('Static IPv4 preview', d.ipAddress, 'Validated', 'Local validation passed for proposed address ${values[0]}; no camera request was sent.');
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     await showDialog<void>(context: context, builder: (context) => AlertDialog(
       title: const Text('Static IPv4 preview'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -914,7 +934,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         return;
       }
     }
-    if (!mounted) return;
+    if (!mounted) {
+        return;
+      }
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Confirm network change'),
       content:Text('Apply ${values[0]} / ${values[1]} to ${d.ipAddress}? The app will verify the new IP before updating the current live device view.'),
@@ -1052,7 +1074,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         '${r.target.currentAddress} → ${r.target.proposedAddress}\n${r.state.name}: ${r.message}').join('\n\n');
       await _record('IP assignment plan', 'Selected devices', 'Previewed',
           '${plan.targets.length} proposed address(es); $ready passed preflight. No changes sent.');
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final apply = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Assignment plan · preflight'),
         content: SizedBox(width: 560, child: SingleChildScrollView(child: SelectableText(
@@ -1194,7 +1218,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final series = TextEditingController();
       final revision = TextEditingController();
       final region = TextEditingController();
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final targetValues = await showDialog<List<String>>(context: context, builder: (context) => AlertDialog(
         title: const Text('Confirm camera hardware identity'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1237,7 +1263,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await _record('Firmware candidate validation', device.ipAddress,
         result.candidateValidated ? 'Candidate validated' : 'Rejected',
         '${packageFile.name}: ${result.message}');
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       await showDialog<void>(context: context, builder: (context) => AlertDialog(
         title: Text(result.candidateValidated ? 'Candidate integrity matched' : 'Candidate rejected'),
         content: Text('${packageFile.name}\n\n${result.message}\n\nThis validates metadata and SHA-256 only. It does not verify a vendor signature, authorize installation or enable flashing.'),
@@ -1768,7 +1796,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (confirmed != true || !mounted) return;
     try {
       final content = await diagnostics.buildSupportBundle(history: historyEntries, deviceCount: discovery.devices.length);
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       final share = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
