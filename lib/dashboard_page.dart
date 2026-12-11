@@ -628,7 +628,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }).toList();
 
   Future<void> _discover() async {
-    if (discovery.isScanning || discovery.isLiveSession) { await discovery.cancelDiscovery(); return; }
+    if (discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning) {
+      await discovery.cancelDiscovery();
+      return;
+    }
     await discovery.startDiscovery(interfaceName: interfaceName ?? '');
   }
 
@@ -1556,8 +1559,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         Row(children: [
           Expanded(child: FilledButton.icon(
             onPressed: () => unawaited(_discover()),
-            icon: Icon(discovery.isScanning ? Icons.stop : Icons.radar, size: 17),
-            label: Text(discovery.isScanning ? 'Stop' : 'Discover'),
+            icon: Icon(discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning
+                ? Icons.stop : Icons.radar, size: 17),
+            label: Text(discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning
+                ? 'Stop scan' : 'Discover'),
           )),
           const SizedBox(width: 6),
           Expanded(child: OutlinedButton.icon(
@@ -1614,8 +1619,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Widget _tools()=>ListView(padding:const EdgeInsets.all(18),children:[
     _heading('Network tools','Installer and field-technician workflows'),
-    _tool(Icons.radar,'ONVIF + Oxita + UPnP discovery','Discover devices on selected or all active IPv4 interfaces.',()=>unawaited(_discover())),
-    _tool(Icons.lan,discovery.isSubnetScanning?'Cancel subnet scan':'Bounded subnet scan','Probe up to 256 IPv4 hosts; TCP responders remain unverified candidates. $subnetProgress',()=>unawaited(_subnet())),
+    _tool(Icons.radar,'ONVIF + Oxita + UPnP + TCP discovery','Runs protocol discovery and an automatic TCP sweep using verified native IPv4 subnet prefixes on selected or all active interfaces.',()=>unawaited(_discover())),
+    _tool(Icons.lan,discovery.isSubnetScanning?'Cancel subnet scan':'Manual subnet scan','Scan a chosen IPv4 CIDR when native interface-prefix details are unavailable; TCP responders remain unverified candidates. $subnetProgress',()=>unawaited(_subnet())),
     _tool(Icons.network_check,checking?'Cancel reachability checks':'Check reachability','Checks selected devices or all visible devices when none selected.',()=>unawaited(_reachability())),
     _tool(Icons.add_link,'Add device manually','Add a known camera IPv4 address.',()=>unawaited(_manual())),
     _tool(Icons.file_download,'Export live scan CSV','Share the current live scan results with device, network and capability fields.',()=>unawaited(_export())),
