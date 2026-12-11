@@ -245,6 +245,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       for (final target in targets) {
         if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
         var targetHostsScanned = 0;
+        var targetCandidates = 0;
         await scanSubnet(
           target.localAddress,
           target.subnetMask,
@@ -252,7 +253,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           fullSubnet: false,
           onProgress: (completed, total, candidates) {
             targetHostsScanned = completed;
-            totalCandidates = candidates;
+            targetCandidates = candidates;
             if (!_disposed && sessionGeneration == _liveSessionGeneration) {
               _setStatus(
                 'Automatic subnet scan on ${target.interfaceName}: '
@@ -263,6 +264,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           },
         );
         totalHostsScanned += targetHostsScanned;
+        totalCandidates += targetCandidates;
         if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
         completedTargets++;
       }
