@@ -987,6 +987,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _cancelReachability = true;
     _isScanning = false;
     _isSubnetScanning = false;
+    _isSubnetPlanning = false;
     _continuousSession = false;
     _refreshTimer?.cancel();
     _discoveryGeneration++;
