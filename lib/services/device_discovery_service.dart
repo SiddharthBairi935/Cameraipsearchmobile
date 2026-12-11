@@ -179,96 +179,94 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _isSubnetPlanning = true;
     notifyListeners();
     try {
-    const channel = MethodChannel('com.oxita.camera_ip_search_mobile/local_network');
-    final targets = <DiscoverySubnetTarget>[];
-    final unavailable = <String>[];
+      const channel = MethodChannel('com.oxita.camera_ip_search_mobile/local_network');
+      final targets = <DiscoverySubnetTarget>[];
+      final unavailable = <String>[];
 
-    for (final interface in interfaces) {
-      if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
-      try {
-        final details = await channel.invokeMapMethod<String, dynamic>(
-          'getNetworkInterfaceDetails',
-          {'interfaceName': interface.name},
-        );
-        if (details == null) {
-          unavailable.add(interface.name);
-          continue;
-        }
-        final planned = DiscoverySubnetPlanner.fromNativeDetails(
-          details,
-          expectedInterfaceName: interface.name,
-          interfaceAddresses: interface.addresses
-              .where((address) => address.type == InternetAddressType.IPv4)
-              .map((address) => address.address),
-        );
-        if (planned.isEmpty) {
-          unavailable.add(interface.name);
-        } else {
-          targets.addAll(planned);
-        }
-      } on PlatformException catch (error) {
-        unavailable.add(interface.name + ': ' + (error.message ?? error.code));
-      } on MissingPluginException {
-        unavailable.add(interface.name + ': native subnet details are unavailable');
-      } catch (error) {
-        unavailable.add(interface.name + ': ' + error.toString());
-      }
-    }
-
-    if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
-    if (targets.isEmpty) {
-      _setStatus(
-        'Protocol discovery is active, but automatic subnet scanning is unavailable. '
-        'The OS did not provide a verified IPv4 prefix for the selected interface(s). '
-        'Use Subnet scan and enter the correct interface CIDR. ' + unavailable.join('; '),
-      );
-      onOperation?.call(
-        'Automatic subnet scan',
-        _selectedInterfaceName,
-        'Skipped',
-        unavailable.isEmpty
-            ? 'No eligible IPv4 subnet was exposed by the native interface provider.'
-            : unavailable.join('; '),
-      );
-      return;
-    }
-
-    var completedTargets = 0;
-    var totalCandidates = 0;
-    for (final target in targets) {
-      if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
-      await scanSubnet(
-        target.localAddress,
-        target.subnetMask,
-        interfaceName: target.interfaceName,
-        fullSubnet: false,
-        onProgress: (completed, total, candidates) {
-          totalCandidates = candidates;
-          if (!_disposed && sessionGeneration == _liveSessionGeneration) {
-            _setStatus(
-              'Automatic subnet scan on ' + target.interfaceName + ': ' +
-              target.localAddress.address + '/' + target.prefixLength.toString() +
-              ' · ' + completed.toString() + '/' + total.toString() +
-              ' hosts · ' + candidates.toString() + ' unverified candidates.',
-            );
+      for (final interface in interfaces) {
+        if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
+        try {
+          final details = await channel.invokeMapMethod<String, dynamic>(
+            'getNetworkInterfaceDetails',
+            {'interfaceName': interface.name},
+          );
+          if (details == null) {
+            unavailable.add(interface.name);
+            continue;
           }
-        },
-      );
-      if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
-      completedTargets++;
-    }
+          final planned = DiscoverySubnetPlanner.fromNativeDetails(
+            details,
+            expectedInterfaceName: interface.name,
+            interfaceAddresses: interface.addresses
+                .where((address) => address.type == InternetAddressType.IPv4)
+                .map((address) => address.address),
+          );
+          if (planned.isEmpty) {
+            unavailable.add(interface.name);
+          } else {
+            targets.addAll(planned);
+          }
+        } on PlatformException catch (error) {
+          unavailable.add('${interface.name}: ${error.message ?? error.code}');
+        } on MissingPluginException {
+          unavailable.add('${interface.name}: native subnet details are unavailable');
+        } catch (error) {
+          unavailable.add('${interface.name}: ${error}');
+        }
+      }
 
-    if (_disposed || sessionGeneration != _liveSessionGeneration) return;
-    if (_cancelSubnet) {
-      _setStatus('Automatic subnet scan cancelled after ' + completedTargets.toString() + ' subnet(s).');
-    } else {
-      _setStatus(
-        'Automatic subnet scan completed on ' + completedTargets.toString() + '/' +
-        targets.length.toString() + ' subnet(s). ' + totalCandidates.toString() +
-        ' unverified network candidate(s) were found. ' +
-        (unavailable.isEmpty ? '' : 'Some interfaces were skipped: ' + unavailable.join('; ')),
-      );
-    }
+      if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
+      if (targets.isEmpty) {
+        _setStatus(
+          'Protocol discovery is active, but automatic subnet scanning is unavailable. '
+          'The OS did not provide a verified IPv4 prefix for the selected interface(s). '
+          'Use Subnet scan and enter the correct interface CIDR. ${unavailable.join('; ')}',
+        );
+        onOperation?.call(
+          'Automatic subnet scan',
+          _selectedInterfaceName,
+          'Skipped',
+          unavailable.isEmpty
+              ? 'No eligible IPv4 subnet was exposed by the native interface provider.'
+              : unavailable.join('; '),
+        );
+        return;
+      }
+
+      var completedTargets = 0;
+      var totalCandidates = 0;
+      for (final target in targets) {
+        if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
+        await scanSubnet(
+          target.localAddress,
+          target.subnetMask,
+          interfaceName: target.interfaceName,
+          fullSubnet: false,
+          onProgress: (completed, total, candidates) {
+            totalCandidates = candidates;
+            if (!_disposed && sessionGeneration == _liveSessionGeneration) {
+              _setStatus(
+                'Automatic subnet scan on ${target.interfaceName}: '
+                '${target.localAddress.address}/${target.prefixLength} · '
+                '$completed/$total hosts · $candidates unverified candidates.',
+              );
+            }
+          },
+        );
+        if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
+        completedTargets++;
+      }
+
+      if (_disposed || sessionGeneration != _liveSessionGeneration) return;
+      if (_cancelSubnet) {
+        _setStatus('Automatic subnet scan cancelled after $completedTargets subnet(s).');
+      } else {
+        _setStatus(
+          'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s). '
+          '$totalCandidates unverified network candidate(s) were found. '
+          '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}',
+        );
+      }
     } finally {
       _isSubnetPlanning = false;
       if (!_disposed) notifyListeners();
@@ -946,7 +944,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
-    if (!_isScanning && !_continuousSession && !isSubnetScanning && enrichmentReplies_.isEmpty) return;
+    if (!_isScanning && !_continuousSession && !isSubnetScanning) return;
     _discoveryGeneration++;
     _liveSessionGeneration++;
     _cancelSubnet = true;
