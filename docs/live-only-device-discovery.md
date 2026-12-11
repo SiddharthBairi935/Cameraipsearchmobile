@@ -24,3 +24,28 @@ Acceptance: cold launch empty; current responders appear; disconnected devices e
 - If the native interface bridge is missing, unavailable or returns no verified prefix, protocol discovery continues and the status explains that the operator must use the manual CIDR scan. This is a diagnostic fallback, not a silent zero-device result.
 - The current mobile sweep scans all hosts on subnets up to 4,096 usable addresses and a 4,096-address window around the device on larger subnets. Larger networks require explicit range planning for full coverage.
 - Physical validation is still required: Android multicast permission/lock behavior, iOS local-network permission and multicast entitlement/provisioning, Wi-Fi client isolation, VLAN boundaries and camera-specific service ports can all affect discovery.
+
+## Discovery reliability milestone — implementation status
+
+The desktop and mobile scanners now share these explicit rules:
+
+- A protocol response (ONVIF, Oxita UDP or SSDP/UPnP) is retained as identity evidence; a TCP-only response remains an unverified reachable-host candidate.
+- Interface prefixes must come from the operating system. The mobile app must not infer a `/24` mask from an IPv4 address.
+- Multi-interface scans bind TCP connections to the selected local IPv4 source address where the platform supports it.
+- Repeated observations are merged into a live session; saved inventory is not hydrated by discovery.
+- Overlapping mobile subnet targets are deduplicated by host address within the automatic sweep. The desktop scanner deduplicates each host/port probe across overlapping interface ranges.
+- Scan windows are configurable in the scanning service and capped at 4,096 hosts per target by default. Full scans larger than the configured safety limit are rejected rather than silently truncated.
+- Cancellation and app shutdown invalidate the active session; pending work must stop and sockets must be closed.
+
+### Release blockers still requiring implementation or verification
+
+- Desktop and mobile need a single operator-visible scan-scope control with matching limits and explicit full-subnet confirmation.
+- Interface selection must expose adapter type, IPv4 address/prefix, route ambiguity and VPN/virtual-adapter warnings. A source bind is necessary but does not by itself prove the operating system selected the intended physical route.
+- HTTP/HTTPS and RTSP probes must be integrated into the discovery pipeline as bounded, non-authenticating fingerprints. They must never follow arbitrary SSDP LOCATION or ONVIF XAddr URLs without host validation.
+- Device classification must be confidence-labelled and vendor-neutral. Port-only evidence must not upgrade a host to a confirmed camera.
+- Per-host MAC/hostname enrichment is platform-dependent; missing metadata must be shown as unavailable, not fabricated.
+- Integration fixtures must cover ONVIF ProbeMatch, SSDP M-SEARCH response, Oxita UDP, HTTP status/banner, RTSP OPTIONS, malformed/oversized responses, duplicate identity and conflicting MAC/IP observations.
+- Performance tests must measure worst-case scan duration, socket concurrency, cancellation latency and memory on `/16`, `/20`, `/23`, `/24` and `/30` test networks.
+- Windows/macOS/Linux firewall and permission behavior, Android multicast behavior, iOS local-network permissions/entitlement, Wi-Fi isolation and VLAN boundaries require real-device validation.
+
+A green CI run validates code and simulator fixtures only. It does not certify discovery on every camera model, firmware, network topology or operating system.
