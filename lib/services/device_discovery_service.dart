@@ -241,14 +241,17 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
       var completedTargets = 0;
       var totalCandidates = 0;
+      var totalHostsScanned = 0;
       for (final target in targets) {
         if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
+        var targetHostsScanned = 0;
         await scanSubnet(
           target.localAddress,
           target.subnetMask,
           interfaceName: target.interfaceName,
           fullSubnet: false,
           onProgress: (completed, total, candidates) {
+            targetHostsScanned = completed;
             totalCandidates = candidates;
             if (!_disposed && sessionGeneration == _liveSessionGeneration) {
               _setStatus(
@@ -259,6 +262,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
             }
           },
         );
+        totalHostsScanned += targetHostsScanned;
         if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
         completedTargets++;
       }
@@ -268,8 +272,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
         _setStatus('Automatic subnet scan cancelled after $completedTargets subnet(s).');
       } else {
         _setStatus(
-          'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s). '
-          '$totalCandidates unverified network candidate(s) were found. '
+          'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
+          '$totalHostsScanned host(s) checked and $totalCandidates unverified candidate(s) found. '
+          '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
           '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}',
         );
       }
