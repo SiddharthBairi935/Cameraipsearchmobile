@@ -26,6 +26,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   int _discoveryGeneration = 0;
   int _liveSessionGeneration = 0;
   bool _automaticSubnetSweepStarted = false;
+  String? _lastSubnetScanSummary;
   String _selectedInterfaceName = '';
   String get selectedInterfaceName => _selectedInterfaceName;
   static const projectPort = 9988;
@@ -91,6 +92,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _devices.clear();
       _seenThisRun.clear();
       _automaticSubnetSweepStarted = false;
+      _lastSubnetScanSummary = null;
       _cancelSubnet = false;
       _expiryTimer?.cancel();
       _expiryTimer = Timer.periodic(
@@ -223,11 +225,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
       if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
       if (targets.isEmpty) {
-        _setStatus(
-          'Protocol discovery is active, but automatic subnet scanning is unavailable. '
-          'The OS did not provide a verified IPv4 prefix for the selected interface(s). '
-          'Use Subnet scan and enter the correct interface CIDR. ${unavailable.join('; ')}',
-        );
+        _lastSubnetScanSummary =
+            'Automatic subnet scan unavailable: the OS did not provide a verified IPv4 prefix. '
+            'Use Manual subnet scan with the correct interface CIDR. ${unavailable.join('; ')}';
+        _setStatus(_lastSubnetScanSummary!);
         onOperation?.call(
           'Automatic subnet scan',
           _selectedInterfaceName,
@@ -271,15 +272,16 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
       if (_disposed || sessionGeneration != _liveSessionGeneration) return;
       if (_cancelSubnet) {
-        _setStatus('Automatic subnet scan cancelled after $completedTargets subnet(s).');
+        _lastSubnetScanSummary =
+            'Automatic subnet scan cancelled after $completedTargets subnet(s).';
       } else {
-        _setStatus(
-          'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
-          '$totalHostsScanned host(s) checked and $totalCandidates unverified candidate(s) found. '
-          '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
-          '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}',
-        );
+        _lastSubnetScanSummary =
+            'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
+            '$totalHostsScanned host(s) checked and $totalCandidates unverified candidate(s) found. '
+            '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
+            '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}';
       }
+      _setStatus(_lastSubnetScanSummary!);
     } finally {
       _isSubnetPlanning = false;
       if (!_disposed) notifyListeners();
@@ -810,7 +812,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _isSubnetScanning = false;
     }
     final cancelled = _cancelSubnet;
-    _setStatus(cancelled ? 'Subnet scan cancelled after $completed host(s).' : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).');
+    _lastSubnetScanSummary = cancelled
+        ? 'Subnet scan cancelled after $completed host(s).'
+        : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).';
+    _setStatus(_lastSubnetScanSummary!);
     onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
   }
 
@@ -953,8 +958,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _closeSockets();
     expireStaleDevices(now: DateTime.now());
     _setStatus(isSubnetScanning
-        ? 'Protocol discovery cycle complete. ${_devices.length} live device(s) reported; automatic subnet TCP scanning is still running.'
-        : 'Live scan cycle complete. ${_devices.length} device(s) currently responding.');
+        ? 'Protocol discovery cycle complete. ${_devices.length} live device(s) reported; subnet TCP scanning is still running.'
+        : _lastSubnetScanSummary == null
+            ? 'Live scan cycle complete. ${_devices.length} device(s) currently responding.'
+            : 'Live scan cycle complete. ${_devices.length} device(s) currently responding. $_lastSubnetScanSummary');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
         '${_devices.length} live device(s) remain in this session.');
     notifyListeners();
@@ -978,6 +985,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _liveSessionGeneration++;
     _cancelSubnet = true;
     _automaticSubnetSweepStarted = false;
+    _lastSubnetScanSummary = null;
     _continuousSession = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
