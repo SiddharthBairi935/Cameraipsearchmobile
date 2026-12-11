@@ -702,6 +702,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     String interfaceName = '',
     bool fullSubnet = false,
     bool preserveSessionHosts = false,
+    int maxHosts = 4096,
     void Function(int completed, int total, int candidates)? onProgress,
   }) async {
     if (_disposed || _isSubnetScanning) return;
@@ -743,9 +744,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final last = broadcast - 1;
     if (last < first) throw const FormatException('Invalid subnet.');
     final hostCount = last - first + 1;
-    const scanLimit = 4096;
+    final scanLimit = maxHosts.clamp(1, 4096);
     if (hostCount > scanLimit && fullSubnet) {
-      throw const FormatException('Full subnet scans are limited to 4,096 hosts. Use the bounded 4,096-address window on larger networks.');
+      throw FormatException('Full subnet scans are limited to $scanLimit hosts. Increase the scan limit or use a bounded window.');
     }
     final scanAll = hostCount <= scanLimit;
     _isSubnetScanning = true;
