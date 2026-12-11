@@ -134,11 +134,13 @@ class DeviceDiscoveryService extends ChangeNotifier {
         _closeSockets();
         _isScanning = false;
         _continuousSession = false;
-        _devices.clear();
-        _seenThisRun.clear();
         notifyListeners();
-        _setStatus('No usable IPv4 socket could be opened on the active interfaces.');
-        onOperation?.call('Discovery', interfaceName, 'Failed', 'No usable IPv4 socket could be opened.');
+        _setStatus('UDP protocol discovery sockets could not be opened. Trying the independent TCP subnet sweep…');
+        onOperation?.call('Protocol discovery', interfaceName, 'Unavailable', 'No usable UDP discovery socket could be opened; TCP subnet scanning will still be attempted.');
+        if (!_automaticSubnetSweepStarted) {
+          _automaticSubnetSweepStarted = true;
+          unawaited(_startAutomaticSubnetSweep(selectedInterfaces, _liveSessionGeneration));
+        }
         return;
       }
       final interfaceCount = _sockets.length;
