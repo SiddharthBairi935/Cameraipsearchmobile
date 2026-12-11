@@ -93,12 +93,14 @@ void main() {
           'addresses': [
             {'address': '127.0.0.1', 'prefixLength': 8},
             {'address': '192.168.1.10', 'prefixLength': 31},
+            {'address': '192.168.1.0', 'prefixLength': 24},
+            {'address': '192.168.1.255', 'prefixLength': 24},
             {'address': '192.168.1.10', 'prefixLength': 24},
             {'address': '192.168.1.10', 'prefixLength': 24},
           ],
         },
         expectedInterfaceName: 'wlan0',
-        interfaceAddresses: ['127.0.0.1', '192.168.1.10'],
+        interfaceAddresses: ['127.0.0.1', '192.168.1.0', '192.168.1.255', '192.168.1.10'],
       );
       expect(valid, hasLength(1));
       expect(valid.single.prefixLength, 24);
