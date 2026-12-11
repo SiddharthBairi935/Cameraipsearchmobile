@@ -719,17 +719,30 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final last = broadcast - 1;
     if (last < first) throw const FormatException('Invalid subnet.');
     final hostCount = last - first + 1;
-    if (hostCount > 4096 && fullSubnet) {
-      throw const FormatException('Full subnet scans are limited to 4,096 hosts. Use the 256-address window on larger networks.');
+    const scanLimit = 4096;
+    if (hostCount > scanLimit && fullSubnet) {
+      throw const FormatException('Full subnet scans are limited to 4,096 hosts. Use the bounded 4,096-address window on larger networks.');
     }
-    final scanAll = hostCount <= 4096;
+    final scanAll = hostCount <= scanLimit;
     _isSubnetScanning = true;
     _expiryTimer ??= Timer.periodic(
       const Duration(seconds: 5),
       (_) => expireStaleDevices(),
     );
-    final end = scanAll ? last : (own + 128 < last ? own + 128 : last);
-    final start = scanAll ? first : (own - 127 > first ? own - 127 : first);
+    var start = first;
+    var end = last;
+    if (!scanAll) {
+      start = own - (scanLimit ~/ 2 - 1);
+      end = start + scanLimit - 1;
+      if (start < first) {
+        start = first;
+        end = start + scanLimit - 1;
+      }
+      if (end > last) {
+        end = last;
+        start = end - scanLimit + 1;
+      }
+    }
     final hosts = <int>[];
     for (var host = start; host <= end; host++) {
       if (host != own) hosts.add(host);
@@ -737,7 +750,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     var completed = 0;
     var candidates = 0;
-    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 256-address window (${hosts.length} hosts) on a larger subnet…');
+    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 4,096-address window (${hosts.length} hosts) on a larger subnet…');
     final tasks = <Future<void>>[];
     final semaphore = _AsyncSemaphore(24);
     try {
