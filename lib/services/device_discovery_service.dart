@@ -37,6 +37,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   final Map<String, CameraDevice> _devices = {};
   final Set<String> _seenThisRun = {};
+  // Prevent overlapping interface prefixes from scheduling the same host twice
+  // during one automatic multi-interface subnet sweep.
+  final Set<String> _scannedSubnetHosts = {};
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
   Timer? _refreshTimer;
@@ -93,6 +96,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _seenThisRun.clear();
       _automaticSubnetSweepStarted = false;
       _lastSubnetScanSummary = null;
+      _scannedSubnetHosts.clear();
       _cancelSubnet = false;
       _expiryTimer?.cancel();
       _expiryTimer = Timer.periodic(
@@ -252,6 +256,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           target.subnetMask,
           interfaceName: target.interfaceName,
           fullSubnet: false,
+          preserveSessionHosts: true,
           onProgress: (completed, total, candidates) {
             targetHostsScanned = completed;
             targetCandidates = candidates;
@@ -689,7 +694,17 @@ class DeviceDiscoveryService extends ChangeNotifier {
     ));
   }
 
-  Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {String interfaceName = '', bool fullSubnet = false, void Function(int completed, int total, int candidates)? onProgress}) async {
+  @visibleForTesting
+  bool registerSubnetHostForScan(String address) =>
+      _scannedSubnetHosts.add(InternetAddress(address).address);
+
+  Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {
+    String interfaceName = '',
+    bool fullSubnet = false,
+    bool preserveSessionHosts = false,
+    int maxHosts = 4096,
+    void Function(int completed, int total, int candidates)? onProgress,
+  }) async {
     if (_disposed || _isSubnetScanning) return;
     if (!await _ensureLocalNetworkAccess()) {
       if (!_disposed) _setStatus('Local network permission is required to scan this subnet.');
@@ -698,6 +713,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     if (_disposed) return;
     _cancelSubnet = false;
+    if (!preserveSessionHosts) _scannedSubnetHosts.clear();
     if (localAddress.type != InternetAddressType.IPv4 || localAddress.isLoopback || localAddress.isMulticast) {
       throw const FormatException('A usable local IPv4 address is required.');
     }
@@ -728,9 +744,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final last = broadcast - 1;
     if (last < first) throw const FormatException('Invalid subnet.');
     final hostCount = last - first + 1;
-    const scanLimit = 4096;
+    final scanLimit = maxHosts.clamp(1, 4096);
     if (hostCount > scanLimit && fullSubnet) {
-      throw const FormatException('Full subnet scans are limited to 4,096 hosts. Use the bounded 4,096-address window on larger networks.');
+      throw FormatException('Full subnet scans are limited to $scanLimit hosts. Increase the scan limit or use a bounded window.');
     }
     final scanAll = hostCount <= scanLimit;
     _isSubnetScanning = true;
@@ -753,8 +769,17 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
     }
     final hosts = <int>[];
+    var duplicateHostsSkipped = 0;
     for (var host = start; host <= end; host++) {
-      if (host != own) hosts.add(host);
+      if (host == own) continue;
+      final address = InternetAddress.fromRawAddress(Uint8List.fromList([
+        (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
+      ]));
+      if (!_scannedSubnetHosts.add(address.address)) {
+        duplicateHostsSkipped++;
+        continue;
+      }
+      hosts.add(host);
     }
     const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     var completed = 0;
@@ -813,8 +838,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     final cancelled = _cancelSubnet;
     _lastSubnetScanSummary = cancelled
-        ? 'Subnet scan cancelled after $completed host(s).'
-        : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).';
+        ? 'Subnet scan cancelled after $completed host(s); $duplicateHostsSkipped overlapping host(s) were not rescanned.'
+        : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s); $duplicateHostsSkipped overlapping host(s) were skipped.';
     _setStatus(_lastSubnetScanSummary!);
     onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
   }
@@ -984,6 +1009,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _discoveryGeneration++;
     _liveSessionGeneration++;
     _cancelSubnet = true;
+    _scannedSubnetHosts.clear();
     _automaticSubnetSweepStarted = false;
     _lastSubnetScanSummary = null;
     _continuousSession = false;
