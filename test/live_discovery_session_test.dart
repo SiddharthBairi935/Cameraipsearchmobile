@@ -75,6 +75,14 @@ void main() {
       service.dispose();
     });
 
+    test('overlapping subnet targets schedule each host only once per live session', () {
+      final service = DeviceDiscoveryService();
+      expect(service.registerSubnetHostForScan('192.168.10.20'), isTrue);
+      expect(service.registerSubnetHostForScan('192.168.10.20'), isFalse);
+      expect(service.registerSubnetHostForScan('192.168.10.21'), isTrue);
+      service.dispose();
+    });
+
     test('devices that stop responding expire after the grace window', () {
       final service = DeviceDiscoveryService();
       final now = DateTime.now();
