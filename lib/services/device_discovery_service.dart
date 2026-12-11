@@ -39,6 +39,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
   Timer? _refreshTimer;
+  Timer? _expiryTimer;
   bool _continuousSession = false;
   bool get isLiveSession => _continuousSession;
   int _sequence = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
@@ -91,6 +92,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _seenThisRun.clear();
       _automaticSubnetSweepStarted = false;
       _cancelSubnet = false;
+      _expiryTimer?.cancel();
+      _expiryTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => expireStaleDevices(),
+      );
       notifyListeners();
     }
     if (!await _ensureLocalNetworkAccess()) {
@@ -718,6 +724,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     final scanAll = hostCount <= 4096;
     _isSubnetScanning = true;
+    _expiryTimer ??= Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => expireStaleDevices(),
+    );
     final end = scanAll ? last : (own + 128 < last ? own + 128 : last);
     final start = scanAll ? first : (own - 127 > first ? own - 127 : first);
     final hosts = <int>[];
@@ -952,6 +962,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _continuousSession = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     _onvif.cancelActive();
     _timeout?.cancel();
     _timeout = null;
@@ -990,6 +1002,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _isSubnetPlanning = false;
     _continuousSession = false;
     _refreshTimer?.cancel();
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     _discoveryGeneration++;
     _timeout?.cancel();
     _onvif.cancelActive();
