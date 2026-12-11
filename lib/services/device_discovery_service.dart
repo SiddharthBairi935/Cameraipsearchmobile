@@ -724,7 +724,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     for (var host = start; host <= end; host++) {
       if (host != own) hosts.add(host);
     }
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
+    const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     var completed = 0;
     var candidates = 0;
     _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 256-address window (${hosts.length} hosts) on a larger subnet…');
@@ -792,7 +792,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   }
 
   Future<String> _checkDevice(CameraDevice device) async {
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
+    const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     InternetAddress? sourceAddress;
     if (_selectedInterfaceName.isNotEmpty) {
       try {
