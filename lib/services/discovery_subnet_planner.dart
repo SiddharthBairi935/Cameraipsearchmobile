@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 class DiscoverySubnetTarget {
   const DiscoverySubnetTarget({
@@ -13,12 +14,12 @@ class DiscoverySubnetTarget {
 
   InternetAddress get subnetMask {
     final mask = (0xffffffff << (32 - prefixLength)) & 0xffffffff;
-    return InternetAddress.fromRawAddress([
+    return InternetAddress.fromRawAddress(Uint8List.fromList([
       (mask >> 24) & 255,
       (mask >> 16) & 255,
       (mask >> 8) & 255,
       mask & 255,
-    ]);
+    ]));
   }
 }
 
