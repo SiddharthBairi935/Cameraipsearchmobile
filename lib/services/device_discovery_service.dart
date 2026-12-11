@@ -769,7 +769,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     final cancelled = _cancelSubnet;
     _setStatus(cancelled ? 'Subnet scan cancelled after $completed host(s).' : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).');
-    onOperation?.call('Subnet scan', _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
@@ -932,7 +932,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
+    if (!_isScanning && !_continuousSession && !_isSubnetScanning && enrichmentReplies_.isEmpty) return;
     _discoveryGeneration++;
+    _liveSessionGeneration++;
+    _cancelSubnet = true;
+    _automaticSubnetSweepStarted = false;
     _continuousSession = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
@@ -966,6 +970,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _liveSessionGeneration++;
     _cancelSubnet = true;
     _cancelReachability = true;
     _isScanning = false;
