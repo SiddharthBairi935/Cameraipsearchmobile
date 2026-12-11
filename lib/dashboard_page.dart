@@ -278,7 +278,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       }
       setState(() {
         interfaces = found;
-        interfaceName = found.isEmpty ? null : found.first.name;
+        interfaceName = found.isEmpty ? null : '';
         loading = false;
       });
       await _loadNativeInterfaceDetails(interfaceName);
@@ -371,7 +371,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   String _interfaceAddressSummary(NetworkInterface? network) {
-    if (network == null) return 'Select an active IPv4 interface';
+    if (network == null) return 'All active IPv4 interfaces are included in discovery';
     final nativeAddresses = _nativeIpv4Addresses();
     return network.addresses.map((address) {
       final fields = <String>[address.address];
