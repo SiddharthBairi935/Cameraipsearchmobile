@@ -20,7 +20,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
   final OnvifDeviceService _onvif;
   bool _cancelSubnet = false;
   bool _isSubnetScanning = false;
-  bool get isSubnetScanning => _isSubnetScanning;
+  bool _isSubnetPlanning = false;
+  bool get isSubnetScanning => _isSubnetScanning || _isSubnetPlanning;
   bool _cancelReachability = false;
   int _discoveryGeneration = 0;
   int _liveSessionGeneration = 0;
@@ -80,7 +81,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
-    if (_isSubnetScanning && !preserveSession) {
+    if (isSubnetScanning && !preserveSession) {
       _setStatus('A subnet scan is still stopping. Wait for it to finish before starting a new discovery session.');
       return;
     }
@@ -175,6 +176,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     List<NetworkInterface> interfaces,
     int sessionGeneration,
   ) async {
+    _isSubnetPlanning = true;
+    notifyListeners();
+    try {
     const channel = MethodChannel('com.oxita.camera_ip_search_mobile/local_network');
     final targets = <DiscoverySubnetTarget>[];
     final unavailable = <String>[];
@@ -264,6 +268,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
         ' unverified network candidate(s) were found. ' +
         (unavailable.isEmpty ? '' : 'Some interfaces were skipped: ' + unavailable.join('; ')),
       );
+    }
+    } finally {
+      _isSubnetPlanning = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -899,7 +907,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final expired = _devices.entries.where((entry) {
       final lastSeen = entry.value.lastSeen;
       if (lastSeen == null) return true;
-      if (entry.value.isCandidate && _isSubnetScanning) return false;
+      if (entry.value.isCandidate && isSubnetScanning) return false;
       final ttl = entry.value.isCandidate
           ? const Duration(minutes: 2)
           : const Duration(seconds: 20);
@@ -916,7 +924,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _isScanning = false;
     _closeSockets();
     expireStaleDevices(now: DateTime.now());
-    _setStatus(_isSubnetScanning
+    _setStatus(isSubnetScanning
         ? 'Protocol discovery cycle complete. ${_devices.length} live device(s) reported; automatic subnet TCP scanning is still running.'
         : 'Live scan cycle complete. ${_devices.length} device(s) currently responding.');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
@@ -938,7 +946,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
-    if (!_isScanning && !_continuousSession && !_isSubnetScanning && enrichmentReplies_.isEmpty) return;
+    if (!_isScanning && !_continuousSession && !isSubnetScanning && enrichmentReplies_.isEmpty) return;
     _discoveryGeneration++;
     _liveSessionGeneration++;
     _cancelSubnet = true;
