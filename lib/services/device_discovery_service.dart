@@ -744,7 +744,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final last = broadcast - 1;
     if (last < first) throw const FormatException('Invalid subnet.');
     final hostCount = last - first + 1;
-    final scanLimit = maxHosts.clamp(1, 4096);
+    final scanLimit = maxHosts.clamp(1, 4096).toInt();
     if (hostCount > scanLimit && fullSubnet) {
       throw FormatException('Full subnet scans are limited to $scanLimit hosts. Increase the scan limit or use a bounded window.');
     }
