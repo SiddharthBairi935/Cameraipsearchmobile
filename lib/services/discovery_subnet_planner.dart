@@ -63,7 +63,7 @@ class DiscoverySubnetPlanner {
         continue;
       }
 
-      final key = '${expectedInterfaceName}|${address.address}/$prefix';
+      final key = '$expectedInterfaceName|${address.address}/$prefix';
       if (!seen.add(key)) continue;
       targets.add(DiscoverySubnetTarget(
         interfaceName: expectedInterfaceName,
