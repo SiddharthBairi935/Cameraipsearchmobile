@@ -63,6 +63,14 @@ class DiscoverySubnetPlanner {
         continue;
       }
 
+      final mask = (0xffffffff << (32 - prefix)) & 0xffffffff;
+      final bytes = address.rawAddress;
+      final addressValue = (bytes[0] << 24) |
+          (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+      final network = addressValue & mask;
+      final broadcast = network | (~mask & 0xffffffff);
+      if (addressValue <= network || addressValue >= broadcast) continue;
+
       final key = '$expectedInterfaceName|${address.address}/$prefix';
       if (!seen.add(key)) continue;
       targets.add(DiscoverySubnetTarget(
