@@ -211,7 +211,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
         } on MissingPluginException {
           unavailable.add('${interface.name}: native subnet details are unavailable');
         } catch (error) {
-          unavailable.add('${interface.name}: ${error}');
+          unavailable.add('${interface.name}: $error');
         }
       }
 
