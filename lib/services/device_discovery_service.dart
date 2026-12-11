@@ -954,7 +954,6 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
-    if (!_isScanning && !_continuousSession && !isSubnetScanning) return;
     _discoveryGeneration++;
     _liveSessionGeneration++;
     _cancelSubnet = true;
