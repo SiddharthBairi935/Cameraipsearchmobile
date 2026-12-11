@@ -80,6 +80,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
+    if (_isSubnetScanning && !preserveSession) {
+      _setStatus('A subnet scan is still stopping. Wait for it to finish before starting a new discovery session.');
+      return;
+    }
     if (!preserveSession) {
       await cancelDiscovery(notify: false);
       _devices.clear();
