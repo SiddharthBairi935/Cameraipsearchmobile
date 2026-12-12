@@ -1,0 +1,124 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import '../models/camera_device.dart';
+import '../models/operation_history_entry.dart';
+
+/// Private, local-only persistence for saved device inventory and operation history.
+/// Live discovery results remain owned by the discovery service and are never
+/// restored as if they were currently reachable.
+class LocalDataStore {
+  const LocalDataStore();
+
+  static const _schemaVersion = 1;
+  static const _historyLimit = 250;
+
+  Future<Directory> _directory() async {
+    final root = await getApplicationSupportDirectory();
+    final directory = Directory('${root.path}/oxita-camera-ip-search');
+    if (!await directory.exists()) await directory.create(recursive: true);
+    return directory;
+  }
+
+  Future<File> _file(String name) async =>
+      File('${(await _directory()).path}/$name');
+
+  Future<Map<String, dynamic>?> _read(String name) async {
+    final file = await _file(name);
+    if (!await file.exists()) return null;
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      // A malformed store is ignored rather than partially imported.
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<void> _write(String name, Map<String, dynamic> value) async {
+    final file = await _file(name);
+    final temporary = File('${file.path}.tmp');
+    await temporary.writeAsString(jsonEncode(value), flush: true);
+    if (await file.exists()) await file.delete();
+    await temporary.rename(file.path);
+  }
+
+  String _identity(CameraDevice device) {
+    final mac = device.macAddress.trim().toLowerCase();
+    if (mac.isNotEmpty) return 'mac:$mac';
+    final serial = device.serialNumber.trim().toLowerCase();
+    final vendor = device.manufacturer.trim().toLowerCase();
+    if (serial.isNotEmpty && vendor.isNotEmpty) return 'serial:$vendor:$serial';
+    return 'id:${device.id}';
+  }
+
+  Future<List<CameraDevice>> loadInventory() async {
+    final root = await _read('inventory.json');
+    if (root == null || root['schemaVersion'] != _schemaVersion) return [];
+    final raw = root['devices'];
+    if (raw is! List) return [];
+    return raw.whereType<Map>().map((entry) {
+      try {
+        final device = CameraDevice.fromJson(Map<String, dynamic>.from(entry));
+        // Interface tokens are session-scoped and must never survive restart.
+        return device.copyWith(networkInterfaceToken: '', isCandidate: false,
+          reachabilityStatus: 'Not checked', reachabilityCheckedAt: '');
+      } catch (_) {
+        return null;
+      }
+    }).whereType<CameraDevice>().toList(growable: false);
+  }
+
+  Future<List<CameraDevice>> mergeInventory(Iterable<CameraDevice> observed) async {
+    final merged = <String, CameraDevice>{
+      for (final device in await loadInventory()) _identity(device): device,
+    };
+    for (final device in observed) {
+      if (device.ipAddress.trim().isEmpty) continue;
+      merged[_identity(device)] = device.copyWith(
+        networkInterfaceToken: '',
+        isCandidate: false,
+      );
+    }
+    final devices = merged.values.toList(growable: false);
+    await _write('inventory.json', {
+      'schemaVersion': _schemaVersion,
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      'devices': devices.map((device) => device.toJson()).toList(),
+    });
+    return devices;
+  }
+
+  Future<List<OperationHistoryEntry>> loadHistory() async {
+    final root = await _read('history.json');
+    if (root == null || root['schemaVersion'] != _schemaVersion) return [];
+    final raw = root['entries'];
+    if (raw is! List) return [];
+    return raw.whereType<Map>().map((entry) {
+      try {
+        return OperationHistoryEntry.fromMap(Map<String, Object?>.from(entry));
+      } catch (_) {
+        return null;
+      }
+    }).whereType<OperationHistoryEntry>().take(_historyLimit).toList();
+  }
+
+  Future<void> saveHistory(List<OperationHistoryEntry> entries) async {
+    await _write('history.json', {
+      'schemaVersion': _schemaVersion,
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      'entries': entries.take(_historyLimit).map((entry) => {
+        'id': entry.id,
+        'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
+        'operation': entry.operation,
+        'target': entry.target,
+        'outcome': entry.outcome,
+        'details': entry.details,
+      }).toList(),
+    });
+  }
+}
