@@ -5,7 +5,7 @@ class DeviceIdentityMatcher {
 
   static String _normalizeMac(String value) {
     final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
-    return RegExp(r'^[0-9A-F]{12}\$').hasMatch(normalized) ? normalized : '';
+    return RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ? normalized : '';
   }
 
   static bool _knownManufacturer(String value) {
