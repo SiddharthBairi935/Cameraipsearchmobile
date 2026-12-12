@@ -30,6 +30,7 @@ import 'services/initialization_engine.dart';
 import 'services/safe_subnet_recovery.dart';
 import 'services/local_data_store.dart';
 import 'widgets/camera_setup_webview_page.dart';
+import 'widgets/camera_live_view_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -1339,6 +1340,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _details(CameraDevice d) async {
     focusedDeviceKey = _key(d);
+    final classification = DeviceClassifier.classify(d);
+    final canLiveView = classification.key == 'camera' || d.openPorts.contains(554);
     final canConfigure = d.ipv4ConfigurationKnown && d.networkInterfaceToken.isNotEmpty;
     final canReboot = d.discoverySources.any((source) => source.startsWith('ONVIF')) && d.deviceServiceUrl.isNotEmpty;
     final deviceHistory = historyEntries.where((entry) =>
@@ -1414,7 +1417,22 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   FilledButton.icon(onPressed: () {
                     Navigator.pop(sheetContext);
                     unawaited(_initializeCamera(d));
-                  }, icon: const Icon(Icons.rocket_launch), label: const Text('Initialize device')),
+                  }, icon: const Icon(Icons.login), label: const Text('Login / initialize')),
+                  if (canLiveView)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) {
+                            unawaited(Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => CameraLiveViewPage(device: d),
+                            )));
+                          }
+                        });
+                      },
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('Live view'),
+                    ),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_refreshDevice(d)); },
                     icon: const Icon(Icons.refresh), label: const Text('Refresh info')),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_rename(d)); },
