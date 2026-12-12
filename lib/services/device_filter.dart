@@ -8,8 +8,8 @@ bool isDeviceOnline(CameraDevice device, {DateTime? now}) {
   if (seen == null) return false;
   final age = (now ?? DateTime.now()).difference(seen);
   if (age.isNegative || age > const Duration(seconds: 20)) return false;
-  return !device.isCandidate || device.openPorts.isNotEmpty ||
-      device.discoverySources.isNotEmpty;
+  if (device.isCandidate) return device.openPorts.isNotEmpty;
+  return device.discoverySources.isNotEmpty;
 }
 
 bool isOxitaDevice(CameraDevice device) =>
