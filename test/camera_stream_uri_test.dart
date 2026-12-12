@@ -17,6 +17,15 @@ void main() {
       expect(result.uri!.userInfo, 'operator:secret');
     });
 
+    test('accepts RTSP default port when URL omits explicit port', () {
+      final result = buildCameraStreamUri(
+        cameraIp: '192.168.1.50',
+        rawUrl: 'rtsp://192.168.1.50/stream1',
+      );
+      expect(result.isSuccess, isTrue);
+      expect(result.uri!.path, '/stream1');
+    });
+
     test('rejects a URL targeting a different host', () {
       final result = buildCameraStreamUri(
         cameraIp: '192.168.1.50',
