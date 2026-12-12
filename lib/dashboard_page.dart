@@ -685,7 +685,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await discovery.cancelDiscovery();
       return;
     }
-    await discovery.startDiscovery(interfaceName: interfaceName ?? '');
+    // A live Discover scan is always multi-interface. The interface selector
+    // is used by explicit single-subnet tools, not to silently exclude Wi-Fi
+    // or Ethernet from the main camera discovery action.
+    await discovery.startDiscovery(interfaceName: '');
   }
 
   Future<String?> _ask(String title, String label, {String initial = '', String hint = ''}) async {
