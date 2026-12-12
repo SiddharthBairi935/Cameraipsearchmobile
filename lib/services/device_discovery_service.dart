@@ -8,6 +8,7 @@ import 'package:xml/xml.dart';
 
 import '../models/camera_device.dart';
 import 'onvif_device_service.dart';
+import 'onvif_probe_builder.dart';
 import 'ssdp_discovery_parser.dart';
 import 'discovery_subnet_planner.dart';
 
@@ -345,18 +346,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   }
 
   void _sendOnvifProbe(RawDatagramSocket socket) {
-    final id = 'urn:uuid:${DateTime.now().microsecondsSinceEpoch}-$_sequence';
-    final payload = '''<?xml version="1.0" encoding="UTF-8"?>
-<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope"
- xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing"
- xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"
- xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
- <e:Header><w:MessageID>$id</w:MessageID>
- <w:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>
- <w:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header>
- <e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body>
-</e:Envelope>''';
-    socket.send(utf8.encode(payload), onvifGroup, onvifPort);
+    for (final payload in OnvifProbeBuilder.buildProbes()) {
+      socket.send(utf8.encode(payload), onvifGroup, onvifPort);
+    }
   }
 
   void _sendProjectProbe(RawDatagramSocket socket, int sequence) {
@@ -854,13 +846,16 @@ class DeviceDiscoveryService extends ChangeNotifier {
   Future<String> _checkDevice(CameraDevice device) async {
     const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     InternetAddress? sourceAddress;
-    if (_selectedInterfaceName.isNotEmpty) {
+    final requestedInterface = _selectedInterfaceName.isNotEmpty
+        ? _selectedInterfaceName
+        : device.interfaceName;
+    if (requestedInterface.isNotEmpty) {
       try {
         final interfaces = await NetworkInterface.list(
           type: InternetAddressType.IPv4, includeLoopback: false,
         );
         for (final network in interfaces) {
-          if (network.name != _selectedInterfaceName) continue;
+          if (network.name != requestedInterface) continue;
           for (final candidate in network.addresses) {
             if (candidate.type == InternetAddressType.IPv4 && !candidate.isLoopback) {
               sourceAddress = candidate;
@@ -873,7 +868,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
         // The selected-interface request below fails closed without a source address.
       }
     }
-    if (_selectedInterfaceName.isNotEmpty && sourceAddress == null) {
+    if (requestedInterface.isNotEmpty && sourceAddress == null) {
       return 'Interface unavailable';
     }
     for (final port in {...device.openPorts, ...ports}) {

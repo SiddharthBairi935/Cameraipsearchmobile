@@ -378,7 +378,15 @@ if app_delegate.exists():
           "isLoopback": isLoopback,
           "mtu": NSNull(),
           "mtuAvailable": false,
-          "addresses": ipv4Addresses
+          "addresses": ipv4Addresses,
+          // Public iOS APIs do not expose reliable per-interface route,
+          // gateway, DHCP or DNS state to this app. Keep these explicit
+          // Unknown/Unavailable values rather than inferring from addresses.
+          "routes": [],
+          "defaultGateway": "",
+          "dnsServers": [],
+          "routeDetailsAvailable": false,
+          "dhcpState": "unknown"
         ])
       }
     }

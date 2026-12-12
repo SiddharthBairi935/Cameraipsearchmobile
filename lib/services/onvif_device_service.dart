@@ -128,8 +128,10 @@ class OnvifDeviceService {
     return updated;
   }
 
-  String _normalizeMac(String value) =>
-      value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+  String _normalizeMac(String value) {
+    final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+    return RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ? normalized : '';
+  }
 
   /// Revalidates the selected physical device before sensitive operations.
   /// Only a matching MAC, or serial number paired with a known manufacturer,

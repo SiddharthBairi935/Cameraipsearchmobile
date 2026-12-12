@@ -8,10 +8,10 @@ The Flutter app now includes the desktop device-manager workflows adapted to a p
 
 - ONVIF WS-Discovery, Oxita UDP Contract B and SSDP/UPnP discovery.
 - Selectable IPv4 interfaces, subnet TCP scanning, device reachability, search, filters and evidence-based classification.
-- SQLite inventory, CSV export, backup/restore, operation history and diagnostics.
+- Session-only live device list, in-memory operation history (up to 250 visible entries), CSV export and diagnostics. The current source does not implement a persistent SQLite inventory or backup/restore.
 - Device information, capabilities, services and network-interface reads.
 - Static IPv4, DHCP, DNS, reboot and the sequential bulk static-IP planner.
-- Camera setup workflow: open the camera page in the system browser, then rediscover and verify the selected camera using saved serial, hardware ID or MAC evidence.
+- Camera setup workflow: open the camera page in the in-app WebView, then rediscover and verify the selected camera. Strong identity for sensitive writes must be MAC or manufacturer + serial; an endpoint or hardware ID alone is not sufficient.
 - Device / Network / Storage configuration sections and Details / Configure / History inspector.
 
 The phone layout intentionally uses an inventory-first screen and a bottom-sheet inspector rather than copying the desktop splitter and table geometry.
@@ -25,11 +25,11 @@ The phone layout intentionally uses an inventory-first screen and a bottom-sheet
 - Single-camera and bulk static-IP writes use fail-closed conflict preflight. Android positive interface-scoped reachability evidence is treated as occupied; no response remains Unknown. iOS remains Unknown. Neither platform reports Clear because the current public mobile APIs do not expose a validated ARP duplicate-address-detection backend.
 - Subnet TCP and reachability probes bind to the selected local source address. Reachability cancellation is bounded by short connection timeouts and cancellation checks between ports.
 - Native Android/iOS interface bridges provide IPv4 prefix information for subnet auto-detection.
-- Inventory persistence is serialized and incremental; backup restore validates SQLite integrity, required schema columns, version and device payloads before replacement.
+- Device observations and operation history are currently held in process memory. `_refreshHistory()` does not load a persisted store. A persistent inventory, durable operation history and validated backup/restore remain implementation work.
 
 ## Platform-specific differences and limits
 
-- Mobile opens the camera setup page in the OS browser. It does not bypass invalid TLS certificates. Desktop has its own embedded browser and explicit one-time certificate policy; that behavior is intentionally not copied into mobile.
+- Mobile opens the camera setup page in an in-app WebView. It does not bypass invalid TLS certificates. Desktop has its own embedded browser and explicit one-time certificate policy; that behavior is intentionally not copied into mobile.
 - Android and iOS cannot currently prove an IPv4 address is clear through a validated ARP DAD API. No response is not evidence of an unused address, so static-IP writes remain blocked on Unknown.
 - iOS multicast discovery requires Apple's multicast entitlement and a correctly provisioned physical-device build.
 - Factory reset remains disabled pending exact-model/firmware validation on both platforms.

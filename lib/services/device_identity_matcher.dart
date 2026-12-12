@@ -3,8 +3,10 @@ import '../models/camera_device.dart';
 class DeviceIdentityMatcher {
   const DeviceIdentityMatcher._();
 
-  static String _normalizeMac(String value) =>
-      value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+  static String _normalizeMac(String value) {
+    final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+    return RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ? normalized : '';
+  }
 
   static bool _knownManufacturer(String value) {
     final normalized = value.trim().toLowerCase();
@@ -14,9 +16,11 @@ class DeviceIdentityMatcher {
         !normalized.contains('unverified');
   }
 
+  /// Strong identity is required before a sensitive network write.
+  /// An ONVIF endpoint remains useful for rediscovery, but is not unique
+  /// enough by itself to authorize a write.
   static bool hasStrongIdentity(CameraDevice device) {
     return _normalizeMac(device.macAddress).isNotEmpty ||
-        device.onvifEndpoint.trim().isNotEmpty ||
         (device.serialNumber.trim().isNotEmpty &&
             _knownManufacturer(device.manufacturer));
   }
@@ -46,6 +50,7 @@ class DeviceIdentityMatcher {
     return expectedSerial.isNotEmpty &&
         observedSerial.toLowerCase() == expectedSerial.toLowerCase() &&
         _knownManufacturer(expectedManufacturer) &&
+        _knownManufacturer(observedManufacturer) &&
         observedManufacturer == expectedManufacturer;
   }
 }
