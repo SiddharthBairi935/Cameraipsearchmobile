@@ -35,5 +35,5 @@ class SafeSubnetRecovery {
  }
  static SafeSubnetRecoveryPlan _result(RecoveryPlanState s,String camera,int prefix,HostNetworkSnapshot host,String diagnostic)=>SafeSubnetRecoveryPlan(state:s,cameraAddress:camera.trim(),cameraPrefixLength:prefix,originalHost:host,diagnostic:diagnostic);
  static int? _ipv4(String value){final a=InternetAddress.tryParse(value.trim());if(a==null||a.type!=InternetAddressType.IPv4)return null;final b=a.rawAddress;return(b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3];}
- static String _formatIpv4(int v)=>'\u0024{(v>>24)&255}.\u0024{(v>>16)&255}.\u0024{(v>>8)&255}.\u0024{v&255}';
+ static String _formatIpv4(int v)=>[(v>>24)&255,(v>>16)&255,(v>>8)&255,v&255].join('.');
 }
