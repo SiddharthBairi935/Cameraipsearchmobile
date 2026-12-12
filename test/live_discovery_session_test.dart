@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:camera_ip_search_mobile/models/camera_device.dart';
 import 'package:camera_ip_search_mobile/services/device_discovery_service.dart';
+import 'package:camera_ip_search_mobile/services/tcp_port_probe.dart';
 
 void main() {
   group('Live-only discovery session', () {
