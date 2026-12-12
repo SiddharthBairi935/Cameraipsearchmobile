@@ -709,6 +709,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final typeMatch = deviceTypeFilter == 'All device types' || classification.key == deviceTypeFilter.toLowerCase();
     final status = switch (statusFilter) {
       'Online' => isDeviceOnline(d),
+      'Offline' => !isDeviceOnline(d),
       'Activated' => d.activationState == 'Activated',
       'Not activated' => d.activationState == 'Not activated',
       'Unverified candidates' => d.isCandidate,
@@ -1721,7 +1722,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           Expanded(child: DropdownButtonFormField<String>(
             key: ValueKey(statusFilter), initialValue: statusFilter, isExpanded: true,
             decoration: const InputDecoration(isDense: true, labelText: 'Status'),
-            items: const ['All statuses','Online','Activated','Not activated','Unverified candidates']
+            items: const ['All statuses','Online','Offline','Activated','Not activated','Unverified candidates']
               .map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
             onChanged: (v) => setState(() => statusFilter = v ?? 'All statuses'),
           )),
