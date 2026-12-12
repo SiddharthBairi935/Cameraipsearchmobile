@@ -9,7 +9,13 @@ bool isDeviceOnline(CameraDevice device, {DateTime? now}) {
   final age = (now ?? DateTime.now()).difference(seen);
   if (age.isNegative || age > const Duration(seconds: 20)) return false;
   if (device.isCandidate) return device.openPorts.isNotEmpty;
-  return device.discoverySources.isNotEmpty;
+  return device.discoverySources.any((source) {
+    final value = source.toLowerCase();
+    return value.startsWith('onvif') ||
+        value.startsWith('ssdp') ||
+        value.contains('project udp 9988') ||
+        value.contains('oxita');
+  });
 }
 
 bool isOxitaDevice(CameraDevice device) =>
