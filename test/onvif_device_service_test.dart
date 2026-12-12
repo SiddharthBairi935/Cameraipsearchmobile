@@ -122,6 +122,34 @@ void main() {
     }
   });
 
+  test('factory reset rejects endpoint-only identity before network access', () async {
+    final device = CameraDevice(
+      id: '192.0.2.10',
+      ipAddress: '192.0.2.10',
+      deviceServiceUrl: 'http://192.0.2.10/onvif/device_service',
+      onvifEndpoint: 'urn:uuid:camera-only-endpoint',
+      discoverySources: const ['ONVIF WS-Discovery'],
+    );
+    await expectLater(
+      OnvifDeviceService().factoryReset(device, factoryDefaultType: 'Soft'),
+      throwsA(isA<OnvifException>()),
+    );
+  });
+
+  test('factory reset rejects malformed MAC identity without serial evidence', () async {
+    final device = CameraDevice(
+      id: '192.0.2.10',
+      ipAddress: '192.0.2.10',
+      macAddress: 'UNKNOWN',
+      deviceServiceUrl: 'http://192.0.2.10/onvif/device_service',
+      discoverySources: const ['ONVIF WS-Discovery'],
+    );
+    await expectLater(
+      OnvifDeviceService().factoryReset(device, factoryDefaultType: 'Soft'),
+      throwsA(isA<OnvifException>()),
+    );
+  });
+
   test('factory reset rejects unsupported modes without sending a request', () async {
     final device = CameraDevice(
       id: '127.0.0.1',
