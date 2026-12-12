@@ -37,6 +37,17 @@ void main() {
       expect(isDeviceOnline(device, now: now), isFalse);
     });
 
+    test('manual unverified entries are not marked online without a response', () {
+      final device = CameraDevice(
+        id: '192.0.2.14',
+        ipAddress: '192.0.2.14',
+        isCandidate: true,
+        lastSeen: now.subtract(const Duration(seconds: 2)),
+        discoverySources: const ['Manual'],
+      );
+      expect(isDeviceOnline(device, now: now), isFalse);
+    });
+
     test('Oxita UDP devices remain in the Oxita filter even if vendor text is missing', () {
       final device = CameraDevice(
         id: '192.0.2.13',
