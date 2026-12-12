@@ -22,10 +22,16 @@ void main() {
       expect(DeviceIdentityMatcher.matches(expected, observed), isFalse);
     });
 
-    test('matches stable ONVIF endpoint references', () {
+    test('uses ONVIF endpoint for rediscovery but not sensitive-write identity', () {
       const expected = CameraDevice(id: 'a', ipAddress: '192.168.1.10', onvifEndpoint: 'urn:uuid:camera-1');
       const observed = CameraDevice(id: 'b', ipAddress: '192.168.1.99', onvifEndpoint: 'urn:uuid:camera-1');
       expect(DeviceIdentityMatcher.matches(expected, observed), isTrue);
+      expect(DeviceIdentityMatcher.hasStrongIdentity(expected), isFalse);
+    });
+
+    test('rejects malformed MAC values as strong identity', () {
+      const malformed = CameraDevice(id: 'x', ipAddress: '192.168.1.10', macAddress: 'UNKNOWN');
+      expect(DeviceIdentityMatcher.hasStrongIdentity(malformed), isFalse);
     });
 
     test('requires serial number and known manufacturer together', () {
