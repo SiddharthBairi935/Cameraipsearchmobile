@@ -1888,6 +1888,40 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
+  Widget _savedInventoryPage() => RefreshIndicator(
+    onRefresh: () async {
+      final restored = await localDataStore.loadInventory();
+      if (mounted) setState(() => savedInventory = restored);
+    },
+    child: ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        _heading('Saved inventory', 'Local camera records retained between app launches'),
+        _detail('Saved devices', '${savedInventory.length}'),
+        const SizedBox(height: 10),
+        const Text('Saved records are separate from the live scan. A saved camera is not assumed to be online or reachable until it is rediscovered.',
+          style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
+        const SizedBox(height: 12),
+        if (savedInventory.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(22), child: Text('No saved devices yet. Discover cameras to build the local inventory.')))
+        else
+          ...savedInventory.map((device) => Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const Icon(Icons.videocam_outlined, color: red),
+              title: Text(device.userLabel.isEmpty ? device.ipAddress : device.userLabel,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${device.ipAddress} · ${device.manufacturer} · ${device.model}\n'
+                'MAC: ${device.macAddress.isEmpty ? 'Not reported' : device.macAddress}\n'
+                'Last observed: ${device.lastSeen?.toLocal() ?? 'Unknown'}\nStatus: Not checked in this session',
+                style: const TextStyle(color: muted, fontSize: 11)),
+              isThreeLine: true,
+            ),
+          )),
+      ],
+    ),
+  );
+
   Widget _history() => RefreshIndicator(
     onRefresh: _refreshHistory,
     child: ListView(
@@ -1937,16 +1971,18 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   Widget _settings() => ListView(
     padding: const EdgeInsets.all(18),
     children: [
-      _heading('Application settings', 'Session-only discovery and platform information'),
+      _heading('Application settings', 'Local inventory, operation history and platform information'),
       _detail('Platform', Platform.operatingSystem),
       _detail('Active interface', interfaceName ?? 'Not selected'),
       _detail('Live devices', '${discovery.devices.length}'),
+      _detail('Saved inventory', '${savedInventory.length}'),
+      _detail('Saved operation history', '${historyEntries.length}'),
       const SizedBox(height: 12),
       _tool(Icons.key_outlined, 'Manage saved camera credentials',
         'View and remove credentials stored separately in the OS secure vault.',
         () => unawaited(_manageSavedCredentials())),
       const SizedBox(height: 12),
-      const Text('Discovered devices and operation history exist only in this running session. They are not saved to a database or restored after restart.',
+      const Text('Saved inventory and operation history are stored locally in app-private storage. Live reachability and session-scoped interface tokens are not restored.',
         style: TextStyle(color: muted, fontSize: 12)),
       const SizedBox(height: 12),
       const Text('iOS multicast/broadcast requires Apple multicast entitlement and physical-device validation. Android local-network permissions are handled by the native bootstrap runner.',
@@ -1963,7 +1999,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       const Expanded(child:Text('CAMERA DEVICE MANAGER',maxLines:1,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:9,color:muted,fontWeight:FontWeight.w800,letterSpacing:1))),
     ]),actions:[IconButton(onPressed:()=>unawaited(_help()),icon:const Icon(Icons.help_outline),tooltip:'Help'),IconButton(onPressed:()=>unawaited(_manual()),icon:const Icon(Icons.add_circle_outline),tooltip:'Add device'),IconButton(onPressed:()=>unawaited(_export()),icon:const Icon(Icons.file_download),tooltip:'Export CSV')]),
-    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_history(),_settings()])),
+    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_history(),_settings(),_savedInventoryPage()])),
     floatingActionButton:tab<2?FloatingActionButton.extended(onPressed:()=>unawaited(_discover()),backgroundColor:red,foregroundColor:Colors.white,
       icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isLiveSession?'Stop discovery':'Discover devices')):null,
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
@@ -1971,6 +2007,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
       NavigationDestination(icon:Icon(Icons.history),label:'History'),
       NavigationDestination(icon:Icon(Icons.settings_outlined),label:'Settings'),
+      NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Saved'),
     ]),
   );
 }
