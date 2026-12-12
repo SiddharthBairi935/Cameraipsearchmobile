@@ -37,6 +37,52 @@ void main() {
       service.dispose();
     });
 
+
+    test('TCP-only candidates have a longer retention window than protocol observations', () {
+      final service = DeviceDiscoveryService();
+      final now = DateTime.now();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.60',
+        ipAddress: '192.168.1.60',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      ), observedAt: now.subtract(const Duration(seconds: 90)));
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.61',
+        ipAddress: '192.168.1.61',
+        discoverySources: ['ONVIF WS-Discovery'],
+      ), observedAt: now.subtract(const Duration(seconds: 25)));
+
+      service.expireStaleDevices(now: now);
+
+      expect(service.devices.map((device) => device.ipAddress), ['192.168.1.60']);
+      service.dispose();
+    });
+
+    test('TCP-only candidates expire after the extended retention window', () {
+      final service = DeviceDiscoveryService();
+      final now = DateTime.now();
+      service.updateDevice(const CameraDevice(
+        id: '192.168.1.62',
+        ipAddress: '192.168.1.62',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      ), observedAt: now.subtract(const Duration(minutes: 3)));
+
+      service.expireStaleDevices(now: now);
+
+      expect(service.devices, isEmpty);
+      service.dispose();
+    });
+
+    test('overlapping subnet targets schedule each host only once per live session', () {
+      final service = DeviceDiscoveryService();
+      expect(service.registerSubnetHostForScan('192.168.10.20'), isTrue);
+      expect(service.registerSubnetHostForScan('192.168.10.20'), isFalse);
+      expect(service.registerSubnetHostForScan('192.168.10.21'), isTrue);
+      service.dispose();
+    });
+
     test('devices that stop responding expire after the grace window', () {
       final service = DeviceDiscoveryService();
       final now = DateTime.now();

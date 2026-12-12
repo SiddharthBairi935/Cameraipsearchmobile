@@ -9,6 +9,7 @@ import 'package:xml/xml.dart';
 import '../models/camera_device.dart';
 import 'onvif_device_service.dart';
 import 'ssdp_discovery_parser.dart';
+import 'discovery_subnet_planner.dart';
 
 class DeviceDiscoveryService extends ChangeNotifier {
   DeviceDiscoveryService({OnvifDeviceService? onvifService, this.onOperation})
@@ -19,9 +20,13 @@ class DeviceDiscoveryService extends ChangeNotifier {
   final OnvifDeviceService _onvif;
   bool _cancelSubnet = false;
   bool _isSubnetScanning = false;
-  bool get isSubnetScanning => _isSubnetScanning;
+  bool _isSubnetPlanning = false;
+  bool get isSubnetScanning => _isSubnetScanning || _isSubnetPlanning;
   bool _cancelReachability = false;
   int _discoveryGeneration = 0;
+  int _liveSessionGeneration = 0;
+  bool _automaticSubnetSweepStarted = false;
+  String? _lastSubnetScanSummary;
   String _selectedInterfaceName = '';
   String get selectedInterfaceName => _selectedInterfaceName;
   static const projectPort = 9988;
@@ -32,9 +37,13 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   final Map<String, CameraDevice> _devices = {};
   final Set<String> _seenThisRun = {};
+  // Prevent overlapping interface prefixes from scheduling the same host twice
+  // during one automatic multi-interface subnet sweep.
+  final Set<String> _scannedSubnetHosts = {};
   final List<RawDatagramSocket> _sockets = [];
   Timer? _timeout;
   Timer? _refreshTimer;
+  Timer? _expiryTimer;
   bool _continuousSession = false;
   bool get isLiveSession => _continuousSession;
   int _sequence = DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
@@ -77,10 +86,23 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   Future<void> startDiscovery({String interfaceName = '', bool continuous = true, bool preserveSession = false}) async {
     if (_disposed || _isScanning) return;
+    if (isSubnetScanning && !preserveSession) {
+      _setStatus('A subnet scan is still stopping. Wait for it to finish before starting a new discovery session.');
+      return;
+    }
     if (!preserveSession) {
       await cancelDiscovery(notify: false);
       _devices.clear();
       _seenThisRun.clear();
+      _automaticSubnetSweepStarted = false;
+      _lastSubnetScanSummary = null;
+      _scannedSubnetHosts.clear();
+      _cancelSubnet = false;
+      _expiryTimer?.cancel();
+      _expiryTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => expireStaleDevices(),
+      );
       notifyListeners();
     }
     if (!await _ensureLocalNetworkAccess()) {
@@ -107,11 +129,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
         includeLoopback: false,
       );
       if (generation != _discoveryGeneration) { return; }
+      final selectedInterfaces = interfaces.where((interface) =>
+          interfaceName.isEmpty || interface.name == interfaceName).toList();
       await _acquireMulticastLock();
       if (generation != _discoveryGeneration) { _closeSockets(); return; }
-      for (final interface in interfaces) {
+      for (final interface in selectedInterfaces) {
         if (generation != _discoveryGeneration) { return; }
-        if (interfaceName.isNotEmpty && interface.name != interfaceName) { continue; }
         for (final address in interface.addresses) {
           if (generation != _discoveryGeneration) { return; }
           if (address.type != InternetAddressType.IPv4 ||
@@ -124,16 +147,22 @@ class DeviceDiscoveryService extends ChangeNotifier {
         _closeSockets();
         _isScanning = false;
         _continuousSession = false;
-        _devices.clear();
-        _seenThisRun.clear();
         notifyListeners();
-        _setStatus('No usable IPv4 socket could be opened on the active interfaces.');
-        onOperation?.call('Discovery', interfaceName, 'Failed', 'No usable IPv4 socket could be opened.');
+        _setStatus('UDP protocol discovery sockets could not be opened. Trying the independent TCP subnet sweep…');
+        onOperation?.call('Protocol discovery', interfaceName, 'Unavailable', 'No usable UDP discovery socket could be opened; TCP subnet scanning will still be attempted.');
+        if (!_automaticSubnetSweepStarted) {
+          _automaticSubnetSweepStarted = true;
+          unawaited(_startAutomaticSubnetSweep(selectedInterfaces, _liveSessionGeneration));
+        }
         return;
       }
       final interfaceCount = _sockets.length;
       _setStatus('Sending ONVIF, Oxita and SSDP/UPnP probes on $interfaceCount interface address(es)…');
       _timeout = Timer(const Duration(seconds: 6), () { if (generation == _discoveryGeneration) _finishDiscovery(); });
+      if (!_automaticSubnetSweepStarted) {
+        _automaticSubnetSweepStarted = true;
+        unawaited(_startAutomaticSubnetSweep(selectedInterfaces, _liveSessionGeneration));
+      }
     } on SocketException catch (error) {
       _closeSockets();
       _isScanning = false;
@@ -152,6 +181,115 @@ class DeviceDiscoveryService extends ChangeNotifier {
       notifyListeners();
       _setStatus('Could not start discovery: $error');
       onOperation?.call('Discovery', interfaceName, 'Failed', error.toString());
+    }
+  }
+
+  Future<void> _startAutomaticSubnetSweep(
+    List<NetworkInterface> interfaces,
+    int sessionGeneration,
+  ) async {
+    _isSubnetPlanning = true;
+    notifyListeners();
+    try {
+      const channel = MethodChannel('com.oxita.camera_ip_search_mobile/local_network');
+      final targets = <DiscoverySubnetTarget>[];
+      final unavailable = <String>[];
+
+      for (final interface in interfaces) {
+        if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
+        try {
+          final details = await channel.invokeMapMethod<String, dynamic>(
+            'getNetworkInterfaceDetails',
+            {'interfaceName': interface.name},
+          );
+          if (details == null) {
+            unavailable.add(interface.name);
+            continue;
+          }
+          final planned = DiscoverySubnetPlanner.fromNativeDetails(
+            details,
+            expectedInterfaceName: interface.name,
+            interfaceAddresses: interface.addresses
+                .where((address) => address.type == InternetAddressType.IPv4)
+                .map((address) => address.address),
+          );
+          if (planned.isEmpty) {
+            unavailable.add(interface.name);
+          } else {
+            targets.addAll(planned);
+          }
+        } on PlatformException catch (error) {
+          unavailable.add('${interface.name}: ${error.message ?? error.code}');
+        } on MissingPluginException {
+          unavailable.add('${interface.name}: native subnet details are unavailable');
+        } catch (error) {
+          unavailable.add('${interface.name}: $error');
+        }
+      }
+
+      if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) return;
+      if (targets.isEmpty) {
+        _lastSubnetScanSummary =
+            'Automatic subnet scan unavailable: the OS did not provide a verified IPv4 prefix. '
+            'Use Manual subnet scan with the correct interface CIDR. ${unavailable.join('; ')}';
+        _setStatus(_lastSubnetScanSummary!);
+        onOperation?.call(
+          'Automatic subnet scan',
+          _selectedInterfaceName,
+          'Skipped',
+          unavailable.isEmpty
+              ? 'No eligible IPv4 subnet was exposed by the native interface provider.'
+              : unavailable.join('; '),
+        );
+        return;
+      }
+
+      var completedTargets = 0;
+      var totalCandidates = 0;
+      var totalHostsScanned = 0;
+      for (final target in targets) {
+        if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
+        var targetHostsScanned = 0;
+        var targetCandidates = 0;
+        await scanSubnet(
+          target.localAddress,
+          target.subnetMask,
+          interfaceName: target.interfaceName,
+          fullSubnet: false,
+          preserveSessionHosts: true,
+          onProgress: (completed, total, candidates) {
+            targetHostsScanned = completed;
+            targetCandidates = candidates;
+            if (!_disposed && sessionGeneration == _liveSessionGeneration) {
+              _setStatus(
+                'Automatic subnet scan on ${target.interfaceName}: '
+                '${target.localAddress.address}/${target.prefixLength} · '
+                '$completed/$total hosts · $candidates unverified candidates.',
+              );
+            }
+          },
+        );
+        totalHostsScanned += targetHostsScanned;
+        totalCandidates += targetCandidates;
+        if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
+        completedTargets++;
+      }
+
+      if (_disposed || sessionGeneration != _liveSessionGeneration) return;
+      if (_cancelSubnet) {
+        _lastSubnetScanSummary =
+            'Automatic subnet scan cancelled after $completedTargets subnet(s).';
+      } else {
+        _lastSubnetScanSummary =
+            'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
+            '$totalHostsScanned host(s) checked and $totalCandidates unverified candidate(s) found. '
+            '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
+            '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}';
+      }
+      _setStatus(_lastSubnetScanSummary!);
+    } finally {
+      _isSubnetPlanning = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -556,7 +694,17 @@ class DeviceDiscoveryService extends ChangeNotifier {
     ));
   }
 
-  Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {String interfaceName = '', bool fullSubnet = false, void Function(int completed, int total, int candidates)? onProgress}) async {
+  @visibleForTesting
+  bool registerSubnetHostForScan(String address) =>
+      _scannedSubnetHosts.add(InternetAddress(address).address);
+
+  Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {
+    String interfaceName = '',
+    bool fullSubnet = false,
+    bool preserveSessionHosts = false,
+    int maxHosts = 4096,
+    void Function(int completed, int total, int candidates)? onProgress,
+  }) async {
     if (_disposed || _isSubnetScanning) return;
     if (!await _ensureLocalNetworkAccess()) {
       if (!_disposed) _setStatus('Local network permission is required to scan this subnet.');
@@ -565,7 +713,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     if (_disposed) return;
     _cancelSubnet = false;
-    if (interfaceName.isNotEmpty) _selectedInterfaceName = interfaceName;
+    if (!preserveSessionHosts) _scannedSubnetHosts.clear();
     if (localAddress.type != InternetAddressType.IPv4 || localAddress.isLoopback || localAddress.isMulticast) {
       throw const FormatException('A usable local IPv4 address is required.');
     }
@@ -596,21 +744,47 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final last = broadcast - 1;
     if (last < first) throw const FormatException('Invalid subnet.');
     final hostCount = last - first + 1;
-    if (hostCount > 4096 && fullSubnet) {
-      throw const FormatException('Full subnet scans are limited to 4,096 hosts. Use the 256-address window on larger networks.');
+    final scanLimit = maxHosts.clamp(1, 4096).toInt();
+    if (hostCount > scanLimit && fullSubnet) {
+      throw FormatException('Full subnet scans are limited to $scanLimit hosts. Increase the scan limit or use a bounded window.');
     }
-    final scanAll = hostCount <= 4096;
+    final scanAll = hostCount <= scanLimit;
     _isSubnetScanning = true;
-    final end = scanAll ? last : (own + 128 < last ? own + 128 : last);
-    final start = scanAll ? first : (own - 127 > first ? own - 127 : first);
-    final hosts = <int>[];
-    for (var host = start; host <= end; host++) {
-      if (host != own) hosts.add(host);
+    _expiryTimer ??= Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => expireStaleDevices(),
+    );
+    var start = first;
+    var end = last;
+    if (!scanAll) {
+      start = own - (scanLimit ~/ 2 - 1);
+      end = start + scanLimit - 1;
+      if (start < first) {
+        start = first;
+        end = start + scanLimit - 1;
+      }
+      if (end > last) {
+        end = last;
+        start = end - scanLimit + 1;
+      }
     }
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
+    final hosts = <int>[];
+    var duplicateHostsSkipped = 0;
+    for (var host = start; host <= end; host++) {
+      if (host == own) continue;
+      final address = InternetAddress.fromRawAddress(Uint8List.fromList([
+        (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
+      ]));
+      if (!_scannedSubnetHosts.add(address.address)) {
+        duplicateHostsSkipped++;
+        continue;
+      }
+      hosts.add(host);
+    }
+    const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     var completed = 0;
     var candidates = 0;
-    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 256-address window (${hosts.length} hosts) on a larger subnet…');
+    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 4,096-address window (${hosts.length} hosts) on a larger subnet…');
     final tasks = <Future<void>>[];
     final semaphore = _AsyncSemaphore(24);
     try {
@@ -645,6 +819,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
                 model: 'Unverified network device',
                 activationState: 'Unverified',
                 discoverySources: const ['Local subnet TCP scan'],
+                interfaceName: interfaceName,
                 isCandidate: true,
                 openPorts: openPorts,
                 lastSeen: DateTime.now(),
@@ -662,8 +837,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _isSubnetScanning = false;
     }
     final cancelled = _cancelSubnet;
-    _setStatus(cancelled ? 'Subnet scan cancelled after $completed host(s).' : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s).');
-    onOperation?.call('Subnet scan', _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
+    _lastSubnetScanSummary = cancelled
+        ? 'Subnet scan cancelled after $completed host(s); $duplicateHostsSkipped overlapping host(s) were not rescanned.'
+        : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s); $duplicateHostsSkipped overlapping host(s) were skipped.';
+    _setStatus(_lastSubnetScanSummary!);
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
@@ -674,7 +852,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
   }
 
   Future<String> _checkDevice(CameraDevice device) async {
-    const ports = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1900, 2869, 3389, 5000, 5357, 7547, 8000, 8080, 8443, 8899, 9100, 25001, 34567];
+    const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     InternetAddress? sourceAddress;
     if (_selectedInterfaceName.isNotEmpty) {
       try {
@@ -786,8 +964,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final currentTime = now ?? DateTime.now();
     final expired = _devices.entries.where((entry) {
       final lastSeen = entry.value.lastSeen;
-      return lastSeen == null ||
-          currentTime.difference(lastSeen) > const Duration(seconds: 20);
+      if (lastSeen == null) return true;
+      if (entry.value.isCandidate && isSubnetScanning) return false;
+      final ttl = entry.value.isCandidate
+          ? const Duration(minutes: 2)
+          : const Duration(seconds: 20);
+      return currentTime.difference(lastSeen) > ttl;
     }).map((entry) => entry.key).toList(growable: false);
     for (final key in expired) {
       _devices.remove(key);
@@ -800,7 +982,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _isScanning = false;
     _closeSockets();
     expireStaleDevices(now: DateTime.now());
-    _setStatus('Live scan cycle complete. ${_devices.length} device(s) currently responding.');
+    _setStatus(isSubnetScanning
+        ? 'Protocol discovery cycle complete. ${_devices.length} live device(s) reported; subnet TCP scanning is still running.'
+        : _lastSubnetScanSummary == null
+            ? 'Live scan cycle complete. ${_devices.length} device(s) currently responding.'
+            : 'Live scan cycle complete. ${_devices.length} device(s) currently responding. $_lastSubnetScanSummary');
     onOperation?.call('Discovery', _selectedInterfaceName, 'Completed',
         '${_devices.length} live device(s) remain in this session.');
     notifyListeners();
@@ -821,9 +1007,16 @@ class DeviceDiscoveryService extends ChangeNotifier {
   Future<void> cancelDiscovery({bool notify = true}) async {
     if (_disposed) return;
     _discoveryGeneration++;
+    _liveSessionGeneration++;
+    _cancelSubnet = true;
+    _scannedSubnetHosts.clear();
+    _automaticSubnetSweepStarted = false;
+    _lastSubnetScanSummary = null;
     _continuousSession = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     _onvif.cancelActive();
     _timeout?.cancel();
     _timeout = null;
@@ -854,12 +1047,16 @@ class DeviceDiscoveryService extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _liveSessionGeneration++;
     _cancelSubnet = true;
     _cancelReachability = true;
     _isScanning = false;
     _isSubnetScanning = false;
+    _isSubnetPlanning = false;
     _continuousSession = false;
     _refreshTimer?.cancel();
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     _discoveryGeneration++;
     _timeout?.cancel();
     _onvif.cancelActive();
