@@ -135,7 +135,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   late final DeviceDiscoveryService discovery;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
-  const localDataStore = LocalDataStore();
+  static const localDataStore = LocalDataStore();
   List<CameraDevice> savedInventory = [];
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
@@ -288,10 +288,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       try {
         final restoredInventory = await localDataStore.loadInventory();
         final restoredHistory = await localDataStore.loadHistory();
-        if (mounted) setState(() {
-          savedInventory = restoredInventory;
-          historyEntries = restoredHistory;
-        });
+        if (mounted) {
+          setState(() {
+            savedInventory = restoredInventory;
+            historyEntries = restoredHistory;
+          });
+        }
       } catch (error) {
         await diagnostics.log('warning', 'Local inventory/history could not be restored: $error');
       }
