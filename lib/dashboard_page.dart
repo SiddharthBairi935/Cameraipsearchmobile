@@ -1650,12 +1650,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       _msg('Select the Ethernet or Wi-Fi adapter connected to the camera network first.');
       return;
     }
-    final ipv4 = network.addresses.where((a) => a.type == InternetAddressType.IPv4).firstOrNull;
-    if (ipv4 == null) {
+    final ipv4Addresses = network.addresses.where((a) => a.type == InternetAddressType.IPv4).toList();
+    if (ipv4Addresses.isEmpty) {
       _msg('The selected adapter has no reported IPv4 address.');
       return;
     }
-    final native = _nativeIpv4Addresses().where((a) => a['address'] == ipv4.address).firstOrNull;
+    final ipv4 = ipv4Addresses.first;
+    final nativeAddresses = _nativeIpv4Addresses().where((a) => a['address'] == ipv4.address).toList();
+    final native = nativeAddresses.isEmpty ? null : nativeAddresses.first;
     final hostPrefix = native?['prefixLength'];
     if (hostPrefix is! num || hostPrefix < 1 || hostPrefix > 30) {
       _msg('The selected adapter prefix is unknown. Recovery planning is blocked rather than guessing.');
