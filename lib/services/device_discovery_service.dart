@@ -11,6 +11,7 @@ import 'onvif_device_service.dart';
 import 'onvif_probe_builder.dart';
 import 'ssdp_discovery_parser.dart';
 import 'discovery_subnet_planner.dart';
+import 'tcp_port_probe.dart';
 
 class DeviceDiscoveryService extends ChangeNotifier {
   DeviceDiscoveryService({OnvifDeviceService? onvifService, this.onOperation})
