@@ -657,12 +657,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _openLiveView(CameraDevice device) async {
     Uri? initialStreamUri;
+    String initialUsername = '';
+    String initialPassword = '';
     final hasOnvif = device.discoverySources.any(
       (source) => source.toLowerCase().startsWith('onvif'),
     );
     if (hasOnvif && device.deviceServiceUrl.isNotEmpty) {
       try {
         initialStreamUri = await onvifService.getStreamUri(device);
+        final credentials = onvifService.sessionCredentialsFor(device);
+        initialUsername = credentials?.username ?? '';
+        initialPassword = credentials?.password ?? '';
       } on OnvifException catch (error) {
         _msg('Automatic ONVIF stream discovery was unavailable: ${error.message}. Enter the camera RTSP path manually.');
       } catch (error) {
@@ -674,6 +679,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       builder: (_) => CameraLiveViewPage(
         device: device,
         initialStreamUri: initialStreamUri,
+        initialUsername: initialUsername,
+        initialPassword: initialPassword,
       ),
     ));
   }
