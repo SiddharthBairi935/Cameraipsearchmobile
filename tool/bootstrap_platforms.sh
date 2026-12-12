@@ -58,13 +58,37 @@ class MainActivity : FlutterActivity() {
                                 "broadcast" to (entry.broadcast as? java.net.Inet4Address)?.hostAddress.orEmpty()
                             )
                         }
+                        // Read the OS routing table without changing routes or adapter settings.
+                        // A missing route is reported as unavailable, never guessed from the IP.
+                        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        val matchingLink = connectivity.allNetworks.asSequence()
+                            .mapNotNull { network -> connectivity.getLinkProperties(network) }
+                            .firstOrNull { it.interfaceName == networkInterface.name }
+                        val routes = matchingLink?.routes.orEmpty().map { route ->
+                            mapOf(
+                                "destination" to route.destination.toString(),
+                                "gateway" to route.gateway.hostAddress.orEmpty(),
+                                "isDefault" to route.isDefaultRoute
+                            )
+                        }
+                        val defaultGateway = matchingLink?.routes
+                            ?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }
+                            ?.gateway?.hostAddress.orEmpty()
+                        val dnsServers = matchingLink?.dnsServers.orEmpty()
+                            .filterIsInstance<java.net.Inet4Address>()
+                            .map { it.hostAddress.orEmpty() }
                         result.success(mapOf(
                             "available" to true,
                             "name" to networkInterface.name,
                             "mtu" to runCatching { networkInterface.mtu }.getOrNull(),
                             "isUp" to runCatching { networkInterface.isUp }.getOrDefault(false),
                             "isLoopback" to runCatching { networkInterface.isLoopback }.getOrDefault(false),
-                            "addresses" to ipv4Addresses
+                            "addresses" to ipv4Addresses,
+                            "routes" to routes,
+                            "defaultGateway" to defaultGateway,
+                            "dnsServers" to dnsServers,
+                            "routeDetailsAvailable" to (matchingLink != null),
+                            "dhcpState" to "unknown"
                         ))
                     }
                 } catch (error: Exception) {
