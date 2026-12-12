@@ -53,17 +53,42 @@ class IpAssignmentPreflight {
         results.add(IpAssignmentPreflightResult(target: target, state: IpAssignmentPreflightState.probeUnavailable,
           message: 'No validated live conflict-probe backend is available on this platform. Assignment is blocked.'));
       } else {
-        final result = await probe(target.proposedAddress);
-        switch (result.state) {
-          case IpAddressProbeState.clear:
-            results.add(IpAssignmentPreflightResult(target: target, state: IpAssignmentPreflightState.ready,
-              message: result.evidence.isEmpty ? 'No conflict detected by the configured probe.' : result.evidence));
-          case IpAddressProbeState.conflict:
-            results.add(IpAssignmentPreflightResult(target: target, state: IpAssignmentPreflightState.addressConflict,
-              message: result.evidence.isEmpty ? 'A live probe detected an address conflict.' : result.evidence));
-          case IpAddressProbeState.unknown:
-            results.add(IpAssignmentPreflightResult(target: target, state: IpAssignmentPreflightState.probeUnavailable,
-              message: result.evidence.isEmpty ? 'Address availability could not be verified.' : result.evidence));
+        try {
+          final result = await probe(target.proposedAddress);
+          switch (result.state) {
+            case IpAddressProbeState.clear:
+              results.add(IpAssignmentPreflightResult(
+                target: target,
+                state: IpAssignmentPreflightState.ready,
+                message: result.evidence.isEmpty
+                    ? 'No conflict detected by the configured probe.'
+                    : result.evidence,
+              ));
+            case IpAddressProbeState.conflict:
+              results.add(IpAssignmentPreflightResult(
+                target: target,
+                state: IpAssignmentPreflightState.addressConflict,
+                message: result.evidence.isEmpty
+                    ? 'A live probe detected an address conflict.'
+                    : result.evidence,
+              ));
+            case IpAddressProbeState.unknown:
+              results.add(IpAssignmentPreflightResult(
+                target: target,
+                state: IpAssignmentPreflightState.probeUnavailable,
+                message: result.evidence.isEmpty
+                    ? 'Address availability could not be verified.'
+                    : result.evidence,
+              ));
+          }
+        } catch (error) {
+          // A platform-channel failure, permission error or timed-out native
+          // probe is not evidence that the address is free. Fail closed.
+          results.add(IpAssignmentPreflightResult(
+            target: target,
+            state: IpAssignmentPreflightState.probeUnavailable,
+            message: 'Address availability could not be verified because the platform probe failed. Assignment is blocked.',
+          ));
         }
       }
     }
