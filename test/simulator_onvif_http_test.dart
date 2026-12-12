@@ -64,7 +64,7 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final serving = () async {
       await for (final request in server) {
-        final body = await request.transform(utf8.decoder).join();
+        final body = await request.cast<List<int>>().transform(utf8.decoder).join();
         request.response.statusCode = HttpStatus.ok;
         request.response.headers.contentType =
             ContentType('application', 'soap+xml', charset: 'utf-8');
