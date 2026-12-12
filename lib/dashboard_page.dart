@@ -26,6 +26,7 @@ import 'services/device_identity_matcher.dart';
 import 'services/reachability_presentation.dart';
 import 'services/initialization_readback.dart';
 import 'services/initialization_engine.dart';
+import 'services/local_data_store.dart';
 import 'widgets/camera_setup_webview_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
@@ -134,6 +135,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   late final DeviceDiscoveryService discovery;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
+  const localDataStore = LocalDataStore();
+  List<CameraDevice> savedInventory = [];
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
   List<OperationHistoryEntry> historyEntries = [];
@@ -282,6 +285,16 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         loading = false;
       });
       await _loadNativeInterfaceDetails(interfaceName);
+      try {
+        final restoredInventory = await localDataStore.loadInventory();
+        final restoredHistory = await localDataStore.loadHistory();
+        if (mounted) setState(() {
+          savedInventory = restoredInventory;
+          historyEntries = restoredHistory;
+        });
+      } catch (error) {
+        await diagnostics.log('warning', 'Local inventory/history could not be restored: $error');
+      }
     } catch (error) {
       if (mounted) setState(() => loading = false);
       _msg('Could not load network interfaces: $error');
@@ -300,7 +313,18 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       focusedDeviceKey = null;
     }
     setState(() {});
+    unawaited(_persistSavedInventory());
   }
+
+  Future<void> _persistSavedInventory() async {
+    try {
+      final merged = await localDataStore.mergeInventory(discovery.devices);
+      if (mounted) setState(() => savedInventory = merged);
+    } catch (error) {
+      await diagnostics.log('warning', 'Local inventory save failed: $error');
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
@@ -427,12 +451,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (historyEntries.length > 250) historyEntries.removeLast();
       });
     }
+    await localDataStore.saveHistory(historyEntries);
     await diagnostics.log(outcome.toLowerCase() == 'failed' ? 'error' : 'info',
         '$operation | $target | $outcome | $details');
   }
 
   Future<void> _refreshHistory() async {
-    // Current-session history is already up to date.
+    final restored = await localDataStore.loadHistory();
+    if (mounted) setState(() => historyEntries = restored);
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
