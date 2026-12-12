@@ -26,6 +26,7 @@ import 'services/device_identity_matcher.dart';
 import 'services/reachability_presentation.dart';
 import 'services/initialization_readback.dart';
 import 'services/initialization_engine.dart';
+import 'services/safe_subnet_recovery.dart';
 import 'services/local_data_store.dart';
 import 'widgets/camera_setup_webview_page.dart';
 
@@ -1671,11 +1672,101 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         itemCount: visible.length, itemBuilder: (context, index) => _deviceCard(visible[index]))),
   ]);
 
+  Future<void> _showSafeSubnetRecovery() async {
+    final network = activeInterface;
+    if (network == null) {
+      _msg('Select the Ethernet or Wi-Fi adapter connected to the camera network first.');
+      return;
+    }
+    final ipv4Addresses = network.addresses.where((a) => a.type == InternetAddressType.IPv4).toList();
+    if (ipv4Addresses.isEmpty) {
+      _msg('The selected adapter has no reported IPv4 address.');
+      return;
+    }
+    final ipv4 = ipv4Addresses.first;
+    final nativeAddresses = _nativeIpv4Addresses().where((a) => a['address'] == ipv4.address).toList();
+    final native = nativeAddresses.isEmpty ? null : nativeAddresses.first;
+    final hostPrefix = native?['prefixLength'];
+    if (hostPrefix is! num || hostPrefix < 1 || hostPrefix > 30) {
+      _msg('The selected adapter prefix is unknown. Recovery planning is blocked rather than guessing.');
+      return;
+    }
+    final cameraAddress = TextEditingController();
+    final cameraPrefix = TextEditingController(text: '24');
+    final values = await showDialog<List<String>>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Different-subnet recovery'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Selected adapter: ${network.name} · ${ipv4.address}/${hostPrefix.toInt()}'),
+        const SizedBox(height: 10),
+        TextField(controller: cameraAddress, decoration: const InputDecoration(labelText: 'Camera IPv4 address')),
+        TextField(controller: cameraPrefix, keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Camera subnet prefix (1–30)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, [cameraAddress.text.trim(), cameraPrefix.text.trim()]),
+          child: const Text('Build recovery plan')),
+      ],
+    ));
+    cameraAddress.dispose();
+    cameraPrefix.dispose();
+    if (values == null || !mounted) return;
+    final prefix = int.tryParse(values[1]);
+    if (prefix == null) {
+      _msg('Enter a valid camera subnet prefix.');
+      return;
+    }
+    final gateway = nativeInterfaceDetails?['defaultGateway'] is String
+        ? nativeInterfaceDetails!['defaultGateway'] as String : '';
+    final dhcp = nativeInterfaceDetails?['dhcpState'] is String
+        ? nativeInterfaceDetails!['dhcpState'] as String : 'unknown';
+    final plan = SafeSubnetRecovery.buildPlan(
+      cameraAddress: values[0],
+      cameraPrefixLength: prefix,
+      originalHost: HostNetworkSnapshot(
+        address: ipv4.address,
+        prefixLength: hostPrefix.toInt(),
+        gateway: gateway,
+        configurationMode: dhcp,
+      ),
+      reservedAddresses: gateway.isEmpty ? const {} : {gateway},
+    );
+    await _record('Different-subnet recovery plan', values[0],
+      plan.state.name, plan.diagnostic);
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Recovery plan · manual only'),
+      content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(plan.diagnostic),
+          const SizedBox(height: 10),
+          if (plan.temporaryHostAddress.isNotEmpty)
+            Text('Suggested temporary host address: ${plan.temporaryHostAddress}/${plan.temporaryHostPrefixLength}',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (plan.manualSteps.isNotEmpty) ...[
+            const SizedBox(height: 12), const Text('Manual steps', style: TextStyle(fontWeight: FontWeight.w700)),
+            ...plan.manualSteps.map((step) => Padding(padding: const EdgeInsets.only(top: 5), child: Text('• $step'))),
+          ],
+          if (plan.restorationSteps.isNotEmpty) ...[
+            const SizedBox(height: 12), const Text('Restoration steps', style: TextStyle(fontWeight: FontWeight.w700)),
+            ...plan.restorationSteps.map((step) => Padding(padding: const EdgeInsets.only(top: 5), child: Text('• $step'))),
+          ],
+          const SizedBox(height: 12),
+          const Text('Oxita does not change adapter settings automatically. A suggested address is not proven free; verify it independently before applying it. Restore the original adapter configuration after recovery.',
+            style: TextStyle(color: muted, fontSize: 11)),
+        ],
+      ))),
+      actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+    ));
+  }
+
   Widget _tools()=>ListView(padding:const EdgeInsets.all(18),children:[
     _heading('Network tools','Installer and field-technician workflows'),
     _tool(Icons.radar,'ONVIF + Oxita + UPnP + TCP discovery','Runs protocol discovery and an automatic TCP sweep using verified native IPv4 subnet prefixes on selected or all active interfaces.',()=>unawaited(_discover())),
     _tool(Icons.lan,discovery.isSubnetScanning?'Cancel subnet scan':'Manual subnet scan','Scan a chosen IPv4 CIDR when native interface-prefix details are unavailable; TCP responders remain unverified candidates. $subnetProgress',()=>unawaited(_subnet())),
     _tool(Icons.network_check,checking?'Cancel reachability checks':'Check reachability','Checks selected devices or all visible devices when none selected.',()=>unawaited(_reachability())),
+    _tool(Icons.swap_horiz,'Different-subnet recovery','Build a guided temporary-IP plan with original adapter settings and restoration steps. No automatic host-network changes.',()=>unawaited(_showSafeSubnetRecovery())),
     _tool(Icons.add_link,'Add device manually','Add a known camera IPv4 address.',()=>unawaited(_manual())),
     _tool(Icons.file_download,'Export live scan CSV','Share the current live scan results with device, network and capability fields.',()=>unawaited(_export())),
     _tool(Icons.playlist_add_check,'Batch refresh selected cameras',batchRunning ? batchProgress : 'Sequential ONVIF read-only refresh; unsupported targets are skipped.',()=>unawaited(_batchRefresh())),
