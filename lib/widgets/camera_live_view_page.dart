@@ -79,6 +79,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
       _error = null;
     });
     try {
+      await _player.stop();
       await _player.open(Media(result.uri.toString()));
       if (!mounted) return;
       setState(() {
@@ -95,6 +96,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
           RegExp(r'://[^/@\s]+:[^/@\s]+@'),
           '://***@',
         );
+        _opened = false;
       });
     }
   }
