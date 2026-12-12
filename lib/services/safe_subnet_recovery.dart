@@ -28,7 +28,9 @@ class SafeSubnetRecovery {
    'Never assign the camera address to the host; this is a temporary host address only.',
   ],restorationSteps:[
    'Restore the exact original host configuration recorded above.',
-   if(originalHost.configurationMode.toLowerCase()=='dhcp') 'Re-enable DHCP and renew the lease.'\n   else if(originalHost.configurationMode.toLowerCase()=='static') 'Restore the recorded static address, prefix, gateway and DNS.'\n   else 'Original configuration mode is unknown. Restore DHCP or static mode exactly as recorded in OS settings; do not assume static.',
+   if(originalHost.configurationMode.toLowerCase()=='dhcp') 'Re-enable DHCP and renew the lease.'
+   else if(originalHost.configurationMode.toLowerCase()=='static') 'Restore the recorded static address, prefix, gateway and DNS.'
+   else 'Original configuration mode is unknown. Restore DHCP or static mode exactly as recorded in OS settings; do not assume static.',
    'Verify the original gateway, routes and connectivity before closing recovery.',
   ]);
  }
