@@ -669,9 +669,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         initialUsername = credentials?.username ?? '';
         initialPassword = credentials?.password ?? '';
       } on OnvifException catch (error) {
-        _msg('Automatic ONVIF stream discovery was unavailable: ${error.message}. Enter the camera RTSP path manually.');
+        if (mounted) _msg('Automatic ONVIF stream discovery was unavailable: ${error.message}. Enter the camera RTSP path manually.');
       } catch (error) {
-        _msg('Could not request an ONVIF stream URI: $error. You can enter the RTSP path manually.');
+        if (mounted) _msg('Could not request an ONVIF stream URI: $error. You can enter the RTSP path manually.');
       }
     }
     if (!mounted) return;
