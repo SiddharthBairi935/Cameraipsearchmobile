@@ -386,6 +386,29 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }).join(' · ');
   }
 
+  List<String> _nativeStringList(String key) {
+    final value = nativeInterfaceDetails?[key];
+    if (value is! List) return const [];
+    return value.whereType<String>().where((item) => item.isNotEmpty).toList(growable: false);
+  }
+
+  String _nativeRouteSummary() {
+    final details = nativeInterfaceDetails;
+    if (details == null) return 'Gateway and route diagnostics loading…';
+    if (details['available'] != true) return 'Gateway and route diagnostics unavailable on this platform.';
+    final gateway = details['defaultGateway'];
+    final dns = _nativeStringList('dnsServers');
+    final routes = details['routes'];
+    final routeCount = routes is List ? routes.length : 0;
+    final routeStatus = details['routeDetailsAvailable'] == true
+        ? '$routeCount route(s) reported'
+        : 'OS route table not exposed';
+    final dhcp = details['dhcpState'] is String ? details['dhcpState'] as String : 'unknown';
+    return 'Default gateway: ${gateway is String && gateway.isNotEmpty ? gateway : 'Not reported'}'
+        ' · DNS: ${dns.isEmpty ? 'Not reported' : dns.join(', ')}'
+        ' · DHCP: $dhcp · $routeStatus';
+  }
+
   String _key(CameraDevice d) => d.macAddress.isNotEmpty ? d.macAddress : d.id;
   void _msg(String text) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))); }
 
@@ -1513,6 +1536,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             ? "Link: ${nativeInterfaceDetails!['isUp'] == true ? 'Up' : 'Down'} · MTU: ${nativeInterfaceDetails!['mtu'] ?? 'Not exposed by this OS'}"
             : 'Native link details unavailable on this platform build',
           style: const TextStyle(color: muted, fontSize: 11)),
+        const SizedBox(height: 4),
+        Text(_nativeRouteSummary(), style: const TextStyle(color: muted, fontSize: 11)),
       ]),
     )),
     const SizedBox(height: 12),
