@@ -1701,6 +1701,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         gateway: gateway,
         configurationMode: dhcp,
       ),
+      reservedAddresses: gateway.isEmpty ? const {} : {gateway},
     );
     await _record('Different-subnet recovery plan', values[0],
       plan.state.name, plan.diagnostic);
