@@ -1,9 +1,22 @@
+import 'dart:math';
+
 class OnvifProbeBuilder {
   const OnvifProbeBuilder._();
 
-  /// Builds typed and untyped WS-Discovery probes. Some cameras only respond
-  /// to the untyped compatibility probe, so both are sent on each interface.
-  static List<String> buildProbes(String messageIdPrefix) {
+  static String _newUuidUrn() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    final uuid = hex.substring(0, 8) + '-' + hex.substring(8, 12) + '-' +
+        hex.substring(12, 16) + '-' + hex.substring(16, 20) + '-' + hex.substring(20);
+    return 'urn:uuid:' + uuid;
+  }
+
+  /// Builds typed and untyped WS-Discovery probes. Each MessageID is a
+  /// standards-shaped UUID URN; some cameras only answer the untyped probe.
+  static List<String> buildProbes() {
     String build(String messageId, {String? type}) {
       final types = type == null ? '' : '<d:Types>$type</d:Types>';
       return '''<?xml version="1.0" encoding="UTF-8"?>
@@ -19,8 +32,8 @@ class OnvifProbeBuilder {
     }
 
     return [
-      build('$messageIdPrefix-typed', type: 'dn:NetworkVideoTransmitter'),
-      build('$messageIdPrefix-broad'),
+      build(_newUuidUrn(), type: 'dn:NetworkVideoTransmitter'),
+      build(_newUuidUrn()),
     ];
   }
 }
