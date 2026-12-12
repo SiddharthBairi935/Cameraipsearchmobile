@@ -12,6 +12,7 @@ import 'models/camera_device.dart';
 import 'models/operation_history_entry.dart';
 import 'services/device_discovery_service.dart';
 import 'services/device_classifier.dart';
+import 'services/device_filter.dart';
 import 'services/diagnostics_service.dart';
 import 'services/onvif_device_service.dart';
 import 'services/network_config_validator.dart';
@@ -664,14 +665,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final match = q.isEmpty || [d.ipAddress,d.macAddress,d.manufacturer,d.model,d.serialNumber,d.hardwareId,d.userLabel,d.firmwareVersion].any((v)=>v.toLowerCase().contains(q));
     final vendor = switch (manufacturerFilter) {
       'ONVIF devices' => d.discoverySources.any((s)=>s.startsWith('ONVIF')),
-      'Oxita devices' => d.manufacturer.toLowerCase() == 'oxita',
+      'Oxita devices' => isOxitaDevice(d),
       'Other / unknown' => !d.discoverySources.any((s)=>s.startsWith('ONVIF')) && d.manufacturer.toLowerCase() != 'oxita',
       _ => true,
     };
     final classification = DeviceClassifier.classify(d);
     final typeMatch = deviceTypeFilter == 'All device types' || classification.key == deviceTypeFilter.toLowerCase();
     final status = switch (statusFilter) {
-      'Online' => d.reachabilityStatus == 'Reachable',
+      'Online' => isDeviceOnline(d),
       'Activated' => d.activationState == 'Activated',
       'Not activated' => d.activationState == 'Not activated',
       'Unverified candidates' => d.isCandidate,
