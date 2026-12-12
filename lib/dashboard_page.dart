@@ -688,10 +688,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   List<CameraDevice> get visible => discovery.devices.where((d) {
     final q = search.text.trim().toLowerCase();
     final match = q.isEmpty || [d.ipAddress,d.macAddress,d.manufacturer,d.model,d.serialNumber,d.hardwareId,d.userLabel,d.firmwareVersion].any((v)=>v.toLowerCase().contains(q));
+    final hasOnvif = d.discoverySources.any(
+      (source) => source.toLowerCase().startsWith('onvif'),
+    );
+    final oxitaDevice = isOxitaDevice(d);
     final vendor = switch (manufacturerFilter) {
-      'ONVIF devices' => d.discoverySources.any((s)=>s.startsWith('ONVIF')),
-      'Oxita devices' => isOxitaDevice(d),
-      'Other / unknown' => !d.discoverySources.any((s)=>s.startsWith('ONVIF')) && d.manufacturer.toLowerCase() != 'oxita',
+      'ONVIF devices' => hasOnvif,
+      'Oxita devices' => oxitaDevice,
+      'Other / unknown' => !hasOnvif && !oxitaDevice,
       _ => true,
     };
     final classification = DeviceClassifier.classify(d);
