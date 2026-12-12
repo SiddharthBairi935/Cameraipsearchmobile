@@ -103,4 +103,43 @@ void main() {
       service.dispose();
     });
   });
+  group('Concurrent TCP port probing', () {
+    test('probes service ports concurrently and returns only open ports', () async {
+      final started = <int>[];
+      var active = 0;
+      var peak = 0;
+      final open = <int>{80, 554, 8000};
+
+      final result = await probeTcpPorts(
+        address: InternetAddress('192.0.2.10'),
+        sourceAddress: InternetAddress('192.0.2.2'),
+        ports: [22, 80, 443, 554, 8000],
+        connector: (address, port, source, timeout) async {
+          started.add(port);
+          active++;
+          if (active > peak) peak = active;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          active--;
+          return open.contains(port);
+        },
+      );
+
+      expect(started, [22, 80, 443, 554, 8000]);
+      expect(peak, 5, reason: 'all port probes for a host should run concurrently');
+      expect(result, [80, 554, 8000]);
+    });
+
+    test('treats closed and timed-out ports as negative observations', () async {
+      final result = await probeTcpPorts(
+        address: InternetAddress('192.0.2.10'),
+        sourceAddress: InternetAddress('192.0.2.2'),
+        ports: [80, 443],
+        connector: (address, port, source, timeout) async {
+          if (port == 80) throw const SocketException('connection refused');
+          throw TimeoutException('filtered');
+        },
+      );
+      expect(result, isEmpty);
+    });
+  });
 }
