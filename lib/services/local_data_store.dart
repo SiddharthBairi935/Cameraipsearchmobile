@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/camera_device.dart';
 import '../models/operation_history_entry.dart';
+import 'sensitive_data_redactor.dart';
 
 /// Private, local-only persistence for saved device inventory and operation history.
 /// Live discovery results remain owned by the discovery service and are never
@@ -47,6 +48,11 @@ class LocalDataStore {
     await temporary.rename(file.path);
   }
 
+  String _safeEndpoint(String value) {
+    final uri = Uri.tryParse(value);
+    return uri == null ? '' : uri.replace(userInfo: '').toString();
+  }
+
   String _identity(CameraDevice device) {
     final mac = device.macAddress.trim().toLowerCase();
     if (mac.isNotEmpty) return 'mac:$mac';
@@ -65,8 +71,14 @@ class LocalDataStore {
       try {
         final device = CameraDevice.fromJson(Map<String, dynamic>.from(entry));
         // Interface tokens are session-scoped and must never survive restart.
-        return device.copyWith(networkInterfaceToken: '', isCandidate: false,
-          reachabilityStatus: 'Not checked', reachabilityCheckedAt: '');
+        return device.copyWith(
+          networkInterfaceToken: '',
+          onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
+          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
+          isCandidate: false,
+          reachabilityStatus: 'Not checked',
+          reachabilityCheckedAt: '',
+        );
       } catch (_) {
         return null;
       }
@@ -81,6 +93,8 @@ class LocalDataStore {
       if (device.ipAddress.trim().isEmpty) continue;
       merged[_identity(device)] = device.copyWith(
         networkInterfaceToken: '',
+        onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
+        deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
         isCandidate: false,
       );
     }
@@ -114,10 +128,10 @@ class LocalDataStore {
       'entries': entries.take(_historyLimit).map((entry) => {
         'id': entry.id,
         'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
-        'operation': entry.operation,
-        'target': entry.target,
-        'outcome': entry.outcome,
-        'details': entry.details,
+        'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
+        'target': SensitiveDataRedactor.redact(entry.target, maxLength: 2000),
+        'outcome': SensitiveDataRedactor.redact(entry.outcome, maxLength: 2000),
+        'details': SensitiveDataRedactor.redact(entry.details, maxLength: 2000),
       }).toList(),
     });
   }
