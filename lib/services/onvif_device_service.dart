@@ -25,6 +25,7 @@ class OnvifDeviceService {
   }
 
   static const _deviceNamespace = 'http://www.onvif.org/ver10/device/wsdl';
+  static const _mediaNamespace = 'http://www.onvif.org/ver10/media/wsdl';
   static const _soapNamespace = 'http://www.w3.org/2003/05/soap-envelope';
 
   bool isSafeEndpoint(CameraDevice device) {
@@ -126,6 +127,80 @@ class OnvifDeviceService {
       // DNS reporting is optional and must not invalidate other ONVIF data.
     }
     return updated;
+  }
+
+  /// Resolves the first ONVIF Media profile to a camera-local RTSP URI.
+  /// Credentials are not embedded in or returned with the stream URL.
+  Future<Uri> getStreamUri(CameraDevice device) async {
+    if (!isSafeEndpoint(device)) {
+      throw const OnvifException('A verified ONVIF device endpoint is required to request a stream URI.');
+    }
+    final capabilities = await _post(
+      device,
+      'GetCapabilities',
+      body: '<tds:Category>Media</tds:Category>',
+    );
+    final mediaElements = capabilities.descendants
+        .whereType<XmlElement>()
+        .where((element) => element.name.local == 'Media')
+        .toList();
+    if (mediaElements.isEmpty) {
+      throw const OnvifException('The camera did not advertise an ONVIF Media service.');
+    }
+    final mediaAddress = _text(mediaElements.first, 'XAddr');
+    final mediaUri = Uri.tryParse(mediaAddress);
+    final deviceUri = Uri.parse(device.deviceServiceUrl);
+    if (mediaUri == null ||
+        (mediaUri.scheme != 'http' && mediaUri.scheme != 'https') ||
+        mediaUri.host != device.ipAddress ||
+        mediaUri.userInfo.isNotEmpty ||
+        mediaUri.query.isNotEmpty ||
+        mediaUri.fragment.isNotEmpty ||
+        (deviceUri.scheme == 'https' && mediaUri.scheme != 'https')) {
+      throw const OnvifException('The camera advertised an unsafe or unsupported ONVIF Media endpoint.');
+    }
+
+    final profilesDocument = await _post(
+      device,
+      'GetProfiles',
+      endpoint: mediaUri,
+      namespaceUri: _mediaNamespace,
+    );
+    final profiles = profilesDocument.descendants
+        .whereType<XmlElement>()
+        .where((element) => element.name.local == 'Profiles')
+        .toList();
+    if (profiles.isEmpty) {
+      throw const OnvifException('The ONVIF Media service returned no stream profiles.');
+    }
+    final profileToken = profiles.first.getAttribute('token') ??
+        profiles.first.getAttribute('Token') ??
+        '';
+    if (profileToken.trim().isEmpty) {
+      throw const OnvifException('The first ONVIF Media profile has no token.');
+    }
+
+    final streamDocument = await _post(
+      device,
+      'GetStreamUri',
+      endpoint: mediaUri,
+      namespaceUri: _mediaNamespace,
+      body: '<tds:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream>'
+          '<tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport>'
+          '</tds:StreamSetup><tds:ProfileToken>${_xml(profileToken)}'
+          '</tds:ProfileToken>',
+    );
+    final rawStreamUri = _text(streamDocument, 'Uri');
+    final streamUri = Uri.tryParse(rawStreamUri);
+    if (streamUri == null ||
+        (streamUri.scheme != 'rtsp' && streamUri.scheme != 'rtsps') ||
+        streamUri.host != device.ipAddress ||
+        streamUri.fragment.isNotEmpty) {
+      throw const OnvifException('The camera returned an invalid or non-local RTSP stream URI.');
+    }
+    return streamUri.userInfo.isEmpty
+        ? streamUri
+        : streamUri.replace(userInfo: '');
   }
 
   String _normalizeMac(String value) {
@@ -457,14 +532,31 @@ class OnvifDeviceService {
 
   String _credentialScope(Uri uri) => uri.toString();
 
-  Future<XmlDocument> _post(CameraDevice device, String operation, {String body = ''}) async {
-    final uri = Uri.tryParse(device.deviceServiceUrl);
-    if (uri == null || !isSafeEndpoint(device)) throw const OnvifException('Unsafe or invalid ONVIF service URL.');
+  Future<XmlDocument> _post(
+    CameraDevice device,
+    String operation, {
+    String body = '',
+    Uri? endpoint,
+    String? namespaceUri,
+  }) async {
+    final deviceUri = Uri.tryParse(device.deviceServiceUrl);
+    final uri = endpoint ?? deviceUri;
+    if (deviceUri == null ||
+        uri == null ||
+        !isSafeEndpoint(device) ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host != device.ipAddress ||
+        uri.userInfo.isNotEmpty ||
+        uri.query.isNotEmpty ||
+        uri.fragment.isNotEmpty ||
+        (deviceUri.scheme == 'https' && uri.scheme != 'https')) {
+      throw const OnvifException('Unsafe or invalid ONVIF service URL.');
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     _activeClients.add(client);
     try {
       String? authorization;
-      var response = await _sendSoap(client, uri, operation, body);
+      var response = await _sendSoap(client, uri, operation, body, namespaceUri: namespaceUri);
       if (response.statusCode == HttpStatus.unauthorized) {
         final challenges = response.headers[HttpHeaders.wwwAuthenticateHeader] ?? const <String>[];
         await response.drain<void>();
@@ -474,6 +566,7 @@ class OnvifDeviceService {
         final parameters = _parseAuthParameters(challenge);
         final realm = parameters['realm'] ?? '';
         final credentials = _sessionCredentials[_credentialScope(uri)] ??
+            _sessionCredentials[_credentialScope(deviceUri)] ??
             await requestCredentials?.call(uri.host, realm, scheme, _credentialScope(uri));
         if (credentials == null) {
           throw const OnvifException('Camera authentication was cancelled. No credentials were stored.');
@@ -482,7 +575,7 @@ class OnvifDeviceService {
         authorization = _authorizationHeader(
           uri: uri, method: 'POST', scheme: scheme, challenge: parameters, credentials: credentials,
         );
-        response = await _sendSoap(client, uri, operation, body, authorization: authorization);
+        response = await _sendSoap(client, uri, operation, body, authorization: authorization, namespaceUri: namespaceUri);
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         await response.drain<void>();
@@ -495,11 +588,12 @@ class OnvifDeviceService {
       var document = XmlDocument.parse(utf8.decode(bytes));
       if (_firstElement(document, 'Fault') != null && _isAuthenticationFault(document)) {
         final credentials = _sessionCredentials[_credentialScope(uri)] ??
+            _sessionCredentials[_credentialScope(deviceUri)] ??
             await requestCredentials?.call(uri.host, 'ONVIF WS-Security', 'wsse', _credentialScope(uri));
         if (credentials != null) {
           _sessionCredentials[_credentialScope(uri)] = credentials;
           response = await _sendSoap(client, uri, operation, body,
-              authorization: authorization, wsseCredentials: credentials);
+              authorization: authorization, wsseCredentials: credentials, namespaceUri: namespaceUri);
           if (response.statusCode < 200 || response.statusCode >= 300) {
             await response.drain<void>();
             throw OnvifException('ONVIF $operation WS-Security retry failed with HTTP ${response.statusCode}.');
@@ -535,14 +629,19 @@ class OnvifDeviceService {
   }
 
   Future<HttpClientResponse> _sendSoap(
-    HttpClient client, Uri uri, String operation, String body,
-    {String? authorization, OnvifCredentials? wsseCredentials}
-  ) async {
+    HttpClient client,
+    Uri uri,
+    String operation,
+    String body, {
+    String? authorization,
+    OnvifCredentials? wsseCredentials,
+    String? namespaceUri,
+  }) async {
     final request = await client.postUrl(uri).timeout(const Duration(seconds: 5));
     request.followRedirects = false;
     request.headers.contentType = ContentType('application', 'soap+xml', charset: 'utf-8');
     if (authorization != null) request.headers.set(HttpHeaders.authorizationHeader, authorization);
-    var envelope = _envelope(operation, body);
+    var envelope = _envelope(operation, body, namespaceUri: namespaceUri);
     if (wsseCredentials != null) {
       final nonce = List<int>.generate(20, (_) => math.Random.secure().nextInt(256));
       final created = DateTime.now().toUtc().toIso8601String();
@@ -651,10 +750,12 @@ class OnvifDeviceService {
 
   static String _md5(String value) => md5.convert(utf8.encode(value)).toString();
 
-  static String _envelope(String operation, String body) =>
+  static String _envelope(String operation, String body, {String? namespaceUri}) =>
       '<?xml version="1.0" encoding="UTF-8"?>'
-      '<s:Envelope xmlns:s="$_soapNamespace" xmlns:tds="$_deviceNamespace" '
-      'xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:$operation>$body</tds:$operation></s:Body></s:Envelope>';
+      '<s:Envelope xmlns:s="$_soapNamespace" xmlns:tds="${namespaceUri ?? _deviceNamespace}" '
+      'xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body>'
+      '<tds:$operation>$body</tds:$operation>'
+      '</s:Body></s:Envelope>';
 
   static XmlElement? _firstElement(XmlNode root, String localName) {
     for (final element in root.descendants.whereType<XmlElement>()) {
