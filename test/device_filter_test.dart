@@ -41,7 +41,6 @@ void main() {
       final device = CameraDevice(
         id: '192.0.2.14',
         ipAddress: '192.0.2.14',
-        isCandidate: true,
         lastSeen: now.subtract(const Duration(seconds: 2)),
         discoverySources: const ['Manual'],
       );
