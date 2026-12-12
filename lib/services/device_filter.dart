@@ -1,4 +1,4 @@
-import 'models/camera_device.dart';
+import '../models/camera_device.dart';
 
 /// A direct TCP reachability check is authoritative. A fresh protocol or
 /// subnet observation is also online evidence for the live discovery window.
