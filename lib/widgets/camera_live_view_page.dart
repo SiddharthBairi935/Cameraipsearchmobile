@@ -41,7 +41,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
       if (!mounted) return;
       setState(() {
         _error = message.replaceAll(
-          RegExp(r'://[^/@\\s]+:[^/@\\s]+@'),
+          RegExp(r'://[^/@\s]+:[^/@\s]+@'),
           '://***@',
         );
         _connecting = false;
@@ -79,7 +79,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
         _connecting = false;
         _connected = false;
         _error = error.toString().replaceAll(
-          RegExp(r'://[^/@\\s]+:[^/@\\s]+@'),
+          RegExp(r'://[^/@\s]+:[^/@\s]+@'),
           '://***@',
         );
       });
