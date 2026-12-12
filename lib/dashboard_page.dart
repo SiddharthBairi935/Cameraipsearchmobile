@@ -38,7 +38,7 @@ class _FirmwareDigestSink implements Sink<Digest> {
   void close() {}
 }
 
-const red = Color(0xFFC62836), canvas = Color(0xFF171717), surface = Color(0xFF292929), muted = Color(0xFFBDBDBD);
+const red = Color(0xFFE04444), canvas = Color(0xFF17191C), surface = Color(0xFF24282D), muted = Color(0xFFB9BEC5);
 
 class CameraIpSearchApp extends StatelessWidget {
   const CameraIpSearchApp({super.key});
@@ -62,7 +62,7 @@ class CameraIpSearchApp extends StatelessWidget {
       ),
       colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: Brightness.dark, surface: surface),
       appBarTheme: AppBarTheme(
-        backgroundColor: surface,
+        backgroundColor: const Color(0xFF202429),
         foregroundColor: const Color(0xFFF4F4F4),
         elevation: 0,
         centerTitle: false,
@@ -107,7 +107,7 @@ class CameraIpSearchApp extends StatelessWidget {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: const Color(0xFF5A252B),
+        indicatorColor: const Color(0xFF51272B),
         height: 68,
         labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       ),
@@ -1467,47 +1467,61 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final classification = DeviceClassifier.classify(d);
     final label = d.userLabel.isEmpty ? d.ipAddress : d.userLabel;
     final state = d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus);
+    final stateColor = d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus);
     return Card(
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: const EdgeInsets.only(bottom: 9),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
         onTap: () => _details(d),
-        child: Padding(          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Checkbox(
                 visualDensity: VisualDensity.compact,
                 value: checked,
                 onChanged: (v) => setState(() => v == true ? selected.add(_key(d)) : selected.remove(_key(d))),
               ),
-              Icon(d.isCandidate ? Icons.device_unknown : Icons.videocam_outlined,
-                  size: 21, color: d.isCandidate ? const Color(0xFFE6B45D) : red),
-              const SizedBox(width: 9),
+              Container(
+                width: 42, height: 42,
+                decoration: BoxDecoration(
+                  color: red.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(d.isCandidate ? Icons.device_unknown : Icons.videocam_outlined,
+                  size: 22, color: d.isCandidate ? const Color(0xFFE6B45D) : red),
+              ),
+              const SizedBox(width: 11),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  const SizedBox(height: 2),
-                  Text('${d.ipAddress}  ·  ${d.manufacturer} ${d.model}'.trim(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: -.15)),
+                    const SizedBox(height: 3),
+                    Text(d.ipAddress, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFFF1F2F3), fontSize: 12, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text('${d.manufacturer} ${d.model}'.trim().isEmpty ? 'Model not identified' : '${d.manufacturer} ${d.model}'.trim(),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
-                      // Explicit high-contrast text prevents platform/theme defaults from
-                      // rendering scanned IP addresses black on the dark device card.
-                      style: const TextStyle(color: Color(0xFFF4F4F4), fontSize: 12, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 3),
-                  Wrap(spacing: 6, runSpacing: 3, children: [
-                    _statusPill(classification.label, classification.confidenceLabel == 'Verified'
-                        ? const Color(0xFF74D9A2) : const Color(0xFFBDBDBD)),
-                    _statusPill(state, d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus)),
-                  ]),
-                ]),
+                      style: const TextStyle(color: muted, fontSize: 11)),
+                    const SizedBox(height: 7),
+                    Wrap(spacing: 6, runSpacing: 5, children: [
+                      _statusPill(classification.label, classification.confidenceLabel == 'Verified'
+                        ? const Color(0xFF74D9A2) : const Color(0xFFB9BEC5)),
+                      _statusPill(state, stateColor),
+                    ]),
+                  ],
+                ),
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: 'Rename device',
                 onPressed: () => unawaited(_rename(d)),
-                icon: const Icon(Icons.edit_outlined, size: 17),
+                icon: const Icon(Icons.edit_outlined, size: 18),
               ),
-              const Icon(Icons.chevron_right, color: muted, size: 19),
+              const Icon(Icons.chevron_right, color: muted, size: 20),
             ],
           ),
         ),
