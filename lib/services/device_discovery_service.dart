@@ -11,6 +11,7 @@ import 'onvif_device_service.dart';
 import 'onvif_probe_builder.dart';
 import 'ssdp_discovery_parser.dart';
 import 'discovery_subnet_planner.dart';
+import 'tcp_port_probe.dart';
 
 class DeviceDiscoveryService extends ChangeNotifier {
   DeviceDiscoveryService({OnvifDeviceService? onvifService, this.onOperation})
@@ -694,7 +695,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     String interfaceName = '',
     bool fullSubnet = false,
     bool preserveSessionHosts = false,
-    int maxHosts = 4096,
+    int maxHosts = 512,
     void Function(int completed, int total, int candidates)? onProgress,
   }) async {
     if (_disposed || _isSubnetScanning) return;
@@ -776,9 +777,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
     const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
     var completed = 0;
     var candidates = 0;
-    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 4,096-address window (${hosts.length} hosts) on a larger subnet…');
+    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a bounded ${hosts.length}-host window on a larger subnet…');
     final tasks = <Future<void>>[];
-    final semaphore = _AsyncSemaphore(24);
+    // Bound host fan-out; each host probes its service ports concurrently.
+    // This caps the maximum number of in-flight sockets on mobile networks.
+    final semaphore = _AsyncSemaphore(16);
     try {
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
@@ -787,21 +790,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
         tasks.add(() async {
           await semaphore.acquire();
           try {
-            final openPorts = <int>[];
-            for (final port in ports) {
-              if (_cancelSubnet || _disposed) break;
-              try {
-                final socket = await Socket.connect(address, port,
+            final openPorts = _cancelSubnet || _disposed
+                ? <int>[]
+                : await probeTcpPorts(
+                    address: address,
                     sourceAddress: localAddress,
-                    timeout: const Duration(milliseconds: 350));
-                socket.destroy();
-                openPorts.add(port);
-              } on SocketException {
-                // Closed or filtered port; continue with the next bounded probe.
-              } on TimeoutException {
-                // A timeout is not evidence that the device is absent.
-              }
-            }
+                    ports: ports,
+                    timeout: const Duration(milliseconds: 350),
+                  );
             if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
               candidates++;
               _merge(CameraDevice(
