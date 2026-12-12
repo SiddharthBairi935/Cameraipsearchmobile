@@ -9,10 +9,12 @@ import '../models/camera_device.dart';
 import '../services/camera_stream_uri.dart';
 
 class CameraLiveViewPage extends StatefulWidget {
-  const CameraLiveViewPage({super.key, required this.device, this.initialStreamUri});
+  const CameraLiveViewPage({super.key, required this.device, this.initialStreamUri, this.initialUsername = '', this.initialPassword = ''});
 
   final CameraDevice device;
   final Uri? initialStreamUri;
+  final String initialUsername;
+  final String initialPassword;
 
   @override
   State<CameraLiveViewPage> createState() => _CameraLiveViewPageState();
@@ -39,8 +41,8 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
     _urlController = TextEditingController(
       text: widget.initialStreamUri?.toString() ?? 'rtsp://${widget.device.ipAddress}:554/',
     );
-    _usernameController = TextEditingController();
-    _passwordController = TextEditingController();
+    _usernameController = TextEditingController(text: widget.initialUsername);
+    _passwordController = TextEditingController(text: widget.initialPassword);
     _errorSubscription = _player.stream.error.listen((message) {
       if (!mounted) return;
       setState(() {
