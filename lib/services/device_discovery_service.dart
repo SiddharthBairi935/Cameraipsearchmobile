@@ -694,7 +694,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     String interfaceName = '',
     bool fullSubnet = false,
     bool preserveSessionHosts = false,
-    int maxHosts = 4096,
+    int maxHosts = 512,
     void Function(int completed, int total, int candidates)? onProgress,
   }) async {
     if (_disposed || _isSubnetScanning) return;
@@ -778,7 +778,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     var candidates = 0;
     _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a 4,096-address window (${hosts.length} hosts) on a larger subnet…');
     final tasks = <Future<void>>[];
-    final semaphore = _AsyncSemaphore(24);
+    // Bound host fan-out; each host probes its service ports concurrently.
+    // This caps the maximum number of in-flight sockets on mobile networks.
+    final semaphore = _AsyncSemaphore(16);
     try {
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
@@ -787,21 +789,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
         tasks.add(() async {
           await semaphore.acquire();
           try {
-            final openPorts = <int>[];
-            for (final port in ports) {
-              if (_cancelSubnet || _disposed) break;
-              try {
-                final socket = await Socket.connect(address, port,
+            final openPorts = _cancelSubnet || _disposed
+                ? <int>[]
+                : await probeTcpPorts(
+                    address: address,
                     sourceAddress: localAddress,
-                    timeout: const Duration(milliseconds: 350));
-                socket.destroy();
-                openPorts.add(port);
-              } on SocketException {
-                // Closed or filtered port; continue with the next bounded probe.
-              } on TimeoutException {
-                // A timeout is not evidence that the device is absent.
-              }
-            }
+                    ports: ports,
+                    timeout: const Duration(milliseconds: 350),
+                  );
             if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
               candidates++;
               _merge(CameraDevice(
