@@ -14,7 +14,7 @@ class SafeSubnetRecovery {
   final mask=(0xffffffff<<(32-cameraPrefixLength))&0xffffffff, network=camera&mask, broadcast=network|(~mask&0xffffffff);
   if(camera==network||camera==broadcast) return _result(RecoveryPlanState.invalidInput,cameraAddress,cameraPrefixLength,originalHost,'Camera address is the network or broadcast address for the supplied prefix.');
   final hostMask=(0xffffffff<<(32-originalHost.prefixLength))&0xffffffff;
-  if(originalHost.prefixLength==cameraPrefixLength&&(host&hostMask)==network) return _result(RecoveryPlanState.alreadyOnCameraSubnet,cameraAddress,cameraPrefixLength,originalHost,'The host is already configured in the camera subnet. Try discovery before changing settings.');
+  if((host&mask)==network) return _result(RecoveryPlanState.alreadyOnCameraSubnet,cameraAddress,cameraPrefixLength,originalHost,'The host is already configured in the camera subnet. Try discovery before changing settings.');
   final reserved=<int>{camera,host};
   for(final value in reservedAddresses){final parsed=_ipv4(value);if(parsed==null)return _result(RecoveryPlanState.invalidInput,cameraAddress,cameraPrefixLength,originalHost,'Reserved-address input contains an invalid IPv4 address.');reserved.add(parsed);}
   var candidate=network+1;final last=broadcast-1;var examined=0;
