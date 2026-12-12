@@ -24,6 +24,8 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
   StreamSubscription<String>? _errorSubscription;
+  StreamSubscription<int>? _widthSubscription;
+  bool _opened = false;
   String? _error;
   bool _connecting = false;
   bool _connected = false;
@@ -47,6 +49,15 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
         );
         _connecting = false;
         _connected = false;
+        _opened = false;
+      });
+    });
+    _widthSubscription = _player.stream.width.listen((width) {
+      if (!mounted || width <= 0) return;
+      setState(() {
+        _connected = true;
+        _connecting = false;
+        _opened = true;
       });
     });
   }
@@ -72,7 +83,8 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
       if (!mounted) return;
       setState(() {
         _connecting = false;
-        _connected = true;
+        _connected = false;
+        _opened = true;
       });
     } catch (error) {
       if (!mounted) return;
@@ -90,6 +102,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
   @override
   void dispose() {
     _errorSubscription?.cancel();
+    _widthSubscription?.cancel();
     _urlController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
@@ -128,7 +141,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
           ),
           const SizedBox(width: 8),
           Text(
-            _connecting ? 'Connecting to camera…' : _connected ? 'Stream opened' : 'Not connected',
+            _connecting ? 'Connecting to camera…' : _connected ? 'Live video' : _opened ? 'Waiting for video frames…' : 'Not connected',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           const Spacer(),
