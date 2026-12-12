@@ -27,7 +27,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
   StreamSubscription<String>? _errorSubscription;
-  StreamSubscription<int>? _widthSubscription;
+  StreamSubscription<int?>? _widthSubscription;
   bool _opened = false;
   String? _error;
   bool _connecting = false;
@@ -56,7 +56,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
       });
     });
     _widthSubscription = _player.stream.width.listen((width) {
-      if (!mounted || width <= 0) return;
+      if (!mounted || width == null || width <= 0) return;
       setState(() {
         _connected = true;
         _connecting = false;
