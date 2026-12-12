@@ -12,6 +12,7 @@ import 'models/camera_device.dart';
 import 'models/operation_history_entry.dart';
 import 'services/device_discovery_service.dart';
 import 'services/device_classifier.dart';
+import 'services/device_filter.dart';
 import 'services/diagnostics_service.dart';
 import 'services/onvif_device_service.dart';
 import 'services/network_config_validator.dart';
@@ -29,6 +30,7 @@ import 'services/initialization_engine.dart';
 import 'services/safe_subnet_recovery.dart';
 import 'services/local_data_store.dart';
 import 'widgets/camera_setup_webview_page.dart';
+import 'widgets/camera_live_view_page.dart';
 
 class _FirmwareDigestSink implements Sink<Digest> {
   Digest? value;
@@ -38,7 +40,7 @@ class _FirmwareDigestSink implements Sink<Digest> {
   void close() {}
 }
 
-const red = Color(0xFFC62836), canvas = Color(0xFF171717), surface = Color(0xFF292929), muted = Color(0xFFBDBDBD);
+const red = Color(0xFFE04444), canvas = Color(0xFF17191C), surface = Color(0xFF24282D), muted = Color(0xFFB9BEC5);
 
 class CameraIpSearchApp extends StatelessWidget {
   const CameraIpSearchApp({super.key});
@@ -62,7 +64,7 @@ class CameraIpSearchApp extends StatelessWidget {
       ),
       colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: Brightness.dark, surface: surface),
       appBarTheme: AppBarTheme(
-        backgroundColor: surface,
+        backgroundColor: const Color(0xFF202429),
         foregroundColor: const Color(0xFFF4F4F4),
         elevation: 0,
         centerTitle: false,
@@ -107,7 +109,7 @@ class CameraIpSearchApp extends StatelessWidget {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: const Color(0xFF5A252B),
+        indicatorColor: const Color(0xFF51272B),
         height: 68,
         labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
       ),
@@ -134,6 +136,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserver {
   late final DeviceDiscoveryService discovery;
+  late final OnvifDeviceService onvifService;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
   static const localDataStore = LocalDataStore();
@@ -156,7 +159,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final onvifService = OnvifDeviceService(requestCredentials: _credentials);
+    onvifService = OnvifDeviceService(requestCredentials: _credentials);
     initializationEngine = InitializationEngine(
       InitializationAdapterRegistry([OnvifInitializationAdapter(onvifService)]),
     );
@@ -652,6 +655,36 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
   }
 
+  Future<void> _openLiveView(CameraDevice device) async {
+    Uri? initialStreamUri;
+    String initialUsername = '';
+    String initialPassword = '';
+    final hasOnvif = device.discoverySources.any(
+      (source) => source.toLowerCase().startsWith('onvif'),
+    );
+    if (hasOnvif && device.deviceServiceUrl.isNotEmpty) {
+      try {
+        initialStreamUri = await onvifService.getStreamUri(device);
+        final credentials = onvifService.sessionCredentialsFor(device);
+        initialUsername = credentials?.username ?? '';
+        initialPassword = credentials?.password ?? '';
+      } on OnvifException catch (error) {
+        if (mounted) _msg('Automatic ONVIF stream discovery was unavailable: ${error.message}. Enter the camera RTSP path manually.');
+      } catch (error) {
+        if (mounted) _msg('Could not request an ONVIF stream URI: $error. You can enter the RTSP path manually.');
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => CameraLiveViewPage(
+        device: device,
+        initialStreamUri: initialStreamUri,
+        initialUsername: initialUsername,
+        initialPassword: initialPassword,
+      ),
+    ));
+  }
+
   Future<void> _refreshDevice(CameraDevice device) async {
     try {
       await discovery.refreshDeviceInfo(device);    } catch (error) {
@@ -662,16 +695,21 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   List<CameraDevice> get visible => discovery.devices.where((d) {
     final q = search.text.trim().toLowerCase();
     final match = q.isEmpty || [d.ipAddress,d.macAddress,d.manufacturer,d.model,d.serialNumber,d.hardwareId,d.userLabel,d.firmwareVersion].any((v)=>v.toLowerCase().contains(q));
+    final hasOnvif = d.discoverySources.any(
+      (source) => source.toLowerCase().startsWith('onvif'),
+    );
+    final oxitaDevice = isOxitaDevice(d);
     final vendor = switch (manufacturerFilter) {
-      'ONVIF devices' => d.discoverySources.any((s)=>s.startsWith('ONVIF')),
-      'Oxita devices' => d.manufacturer.toLowerCase() == 'oxita',
-      'Other / unknown' => !d.discoverySources.any((s)=>s.startsWith('ONVIF')) && d.manufacturer.toLowerCase() != 'oxita',
+      'ONVIF devices' => hasOnvif,
+      'Oxita devices' => oxitaDevice,
+      'Other / unknown' => !hasOnvif && !oxitaDevice,
       _ => true,
     };
     final classification = DeviceClassifier.classify(d);
     final typeMatch = deviceTypeFilter == 'All device types' || classification.key == deviceTypeFilter.toLowerCase();
     final status = switch (statusFilter) {
-      'Online' => d.reachabilityStatus == 'Reachable',
+      'Online' => isDeviceOnline(d),
+      'Offline' => !isDeviceOnline(d),
       'Activated' => d.activationState == 'Activated',
       'Not activated' => d.activationState == 'Not activated',
       'Unverified candidates' => d.isCandidate,
@@ -1338,6 +1376,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _details(CameraDevice d) async {
     focusedDeviceKey = _key(d);
+    final classification = DeviceClassifier.classify(d);
+    final canLiveView = classification.key == 'camera' || d.openPorts.contains(554);
     final canConfigure = d.ipv4ConfigurationKnown && d.networkInterfaceToken.isNotEmpty;
     final canReboot = d.discoverySources.any((source) => source.startsWith('ONVIF')) && d.deviceServiceUrl.isNotEmpty;
     final deviceHistory = historyEntries.where((entry) =>
@@ -1413,7 +1453,20 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                   FilledButton.icon(onPressed: () {
                     Navigator.pop(sheetContext);
                     unawaited(_initializeCamera(d));
-                  }, icon: const Icon(Icons.rocket_launch), label: const Text('Initialize device')),
+                  }, icon: const Icon(Icons.login), label: const Text('Login / initialize')),
+                  if (canLiveView)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) {
+                            unawaited(_openLiveView(d));
+                          }
+                        });
+                      },
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('Live view'),
+                    ),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_refreshDevice(d)); },
                     icon: const Icon(Icons.refresh), label: const Text('Refresh info')),
                   OutlinedButton.icon(onPressed: () { Navigator.pop(sheetContext); unawaited(_rename(d)); },
@@ -1467,47 +1520,61 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final classification = DeviceClassifier.classify(d);
     final label = d.userLabel.isEmpty ? d.ipAddress : d.userLabel;
     final state = d.isCandidate ? 'Unverified candidate' : _reachabilityLabel(d.reachabilityStatus);
+    final stateColor = d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus);
     return Card(
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: const EdgeInsets.only(bottom: 9),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
         onTap: () => _details(d),
-        child: Padding(          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Checkbox(
                 visualDensity: VisualDensity.compact,
                 value: checked,
                 onChanged: (v) => setState(() => v == true ? selected.add(_key(d)) : selected.remove(_key(d))),
               ),
-              Icon(d.isCandidate ? Icons.device_unknown : Icons.videocam_outlined,
-                  size: 21, color: d.isCandidate ? const Color(0xFFE6B45D) : red),
-              const SizedBox(width: 9),
+              Container(
+                width: 42, height: 42,
+                decoration: BoxDecoration(
+                  color: red.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(d.isCandidate ? Icons.device_unknown : Icons.videocam_outlined,
+                  size: 22, color: d.isCandidate ? const Color(0xFFE6B45D) : red),
+              ),
+              const SizedBox(width: 11),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  const SizedBox(height: 2),
-                  Text('${d.ipAddress}  ·  ${d.manufacturer} ${d.model}'.trim(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: -.15)),
+                    const SizedBox(height: 3),
+                    Text(d.ipAddress, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFFF1F2F3), fontSize: 12, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text('${d.manufacturer} ${d.model}'.trim().isEmpty ? 'Model not identified' : '${d.manufacturer} ${d.model}'.trim(),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
-                      // Explicit high-contrast text prevents platform/theme defaults from
-                      // rendering scanned IP addresses black on the dark device card.
-                      style: const TextStyle(color: Color(0xFFF4F4F4), fontSize: 12, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 3),
-                  Wrap(spacing: 6, runSpacing: 3, children: [
-                    _statusPill(classification.label, classification.confidenceLabel == 'Verified'
-                        ? const Color(0xFF74D9A2) : const Color(0xFFBDBDBD)),
-                    _statusPill(state, d.isCandidate ? const Color(0xFFE6B45D) : _reachabilityColor(d.reachabilityStatus)),
-                  ]),
-                ]),
+                      style: const TextStyle(color: muted, fontSize: 11)),
+                    const SizedBox(height: 7),
+                    Wrap(spacing: 6, runSpacing: 5, children: [
+                      _statusPill(classification.label, classification.confidenceLabel == 'Verified'
+                        ? const Color(0xFF74D9A2) : const Color(0xFFB9BEC5)),
+                      _statusPill(state, stateColor),
+                    ]),
+                  ],
+                ),
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: 'Rename device',
                 onPressed: () => unawaited(_rename(d)),
-                icon: const Icon(Icons.edit_outlined, size: 17),
+                icon: const Icon(Icons.edit_outlined, size: 18),
               ),
-              const Icon(Icons.chevron_right, color: muted, size: 19),
+              const Icon(Icons.chevron_right, color: muted, size: 20),
             ],
           ),
         ),
@@ -1655,7 +1722,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           Expanded(child: DropdownButtonFormField<String>(
             key: ValueKey(statusFilter), initialValue: statusFilter, isExpanded: true,
             decoration: const InputDecoration(isDense: true, labelText: 'Status'),
-            items: const ['All statuses','Online','Activated','Not activated','Unverified candidates']
+            items: const ['All statuses','Online','Offline','Activated','Not activated','Unverified candidates']
               .map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
             onChanged: (v) => setState(() => statusFilter = v ?? 'All statuses'),
           )),
