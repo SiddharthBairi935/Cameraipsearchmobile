@@ -35,7 +35,7 @@ CameraStreamUriResult buildCameraStreamUri({
       'The stream URL must use this camera IP and must not contain embedded credentials or a fragment.',
     );
   }
-  if (parsed.port < 1 || parsed.port > 65535) {
+  if (parsed.hasPort && (parsed.port < 1 || parsed.port > 65535)) {
     return const CameraStreamUriResult.failure('The RTSP port is invalid.');
   }
   if (username.trim().isEmpty && password.isNotEmpty) {
