@@ -67,7 +67,7 @@ class MainActivity : FlutterActivity() {
                         val routes = matchingLink?.routes.orEmpty().map { route ->
                             mapOf(
                                 "destination" to route.destination.toString(),
-                                "gateway" to route.gateway.hostAddress.orEmpty(),
+                                "gateway" to route.gateway?.hostAddress.orEmpty(),
                                 "isDefault" to route.isDefaultRoute
                             )
                         }
