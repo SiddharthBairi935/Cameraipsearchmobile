@@ -136,6 +136,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserver {
   late final DeviceDiscoveryService discovery;
+  late final OnvifDeviceService onvifService;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
   static const localDataStore = LocalDataStore();
@@ -158,7 +159,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final onvifService = OnvifDeviceService(requestCredentials: _credentials);
+    onvifService = OnvifDeviceService(requestCredentials: _credentials);
     initializationEngine = InitializationEngine(
       InitializationAdapterRegistry([OnvifInitializationAdapter(onvifService)]),
     );
@@ -652,6 +653,29 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     await _record('Device initialization verification', matched.ipAddress, 'Identity matched',
         'Fresh discovery matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer. Activation status is not inferred from identity alone.');
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
+  }
+
+  Future<void> _openLiveView(CameraDevice device) async {
+    Uri? initialStreamUri;
+    final hasOnvif = device.discoverySources.any(
+      (source) => source.toLowerCase().startsWith('onvif'),
+    );
+    if (hasOnvif && device.deviceServiceUrl.isNotEmpty) {
+      try {
+        initialStreamUri = await onvifService.getStreamUri(device);
+      } on OnvifException catch (error) {
+        _msg('Automatic ONVIF stream discovery was unavailable: ${error.message}. Enter the camera RTSP path manually.');
+      } catch (error) {
+        _msg('Could not request an ONVIF stream URI: $error. You can enter the RTSP path manually.');
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => CameraLiveViewPage(
+        device: device,
+        initialStreamUri: initialStreamUri,
+      ),
+    ));
   }
 
   Future<void> _refreshDevice(CameraDevice device) async {
@@ -1424,9 +1448,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                         Navigator.pop(sheetContext);
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (mounted) {
-                            unawaited(Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => CameraLiveViewPage(device: d),
-                            )));
+                            unawaited(_openLiveView(d));
                           }
                         });
                       },
