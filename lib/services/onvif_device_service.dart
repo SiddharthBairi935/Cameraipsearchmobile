@@ -129,6 +129,14 @@ class OnvifDeviceService {
     return updated;
   }
 
+  /// Returns credentials already entered for this camera during this app session.
+  /// The caller must keep them in memory only and must never log or persist them.
+  OnvifCredentials? sessionCredentialsFor(CameraDevice device) {
+    final uri = Uri.tryParse(device.deviceServiceUrl);
+    if (uri == null || !isSafeEndpoint(device)) return null;
+    return _sessionCredentials[_credentialScope(uri)];
+  }
+
   /// Resolves the first ONVIF Media profile to a camera-local RTSP URI.
   /// Credentials are not embedded in or returned with the stream URL.
   Future<Uri> getStreamUri(CameraDevice device) async {
