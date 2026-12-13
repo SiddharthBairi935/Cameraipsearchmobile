@@ -617,7 +617,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (!mounted) {
         return;
       }
-        if (!DeviceIdentityMatcher.matches(target, candidate)) continue;
+        final isIdentityCandidate = DeviceIdentityMatcher.matches(target, candidate) ||
+            (candidate.ipAddress == target.ipAddress &&
+                candidate.interfaceName == target.interfaceName);
+        if (!isIdentityCandidate) continue;
         try {
           await discovery.refreshDeviceInfo(candidate);
         } catch (error) {
