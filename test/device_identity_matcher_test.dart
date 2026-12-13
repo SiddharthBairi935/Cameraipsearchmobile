@@ -63,5 +63,13 @@ void main() {
       expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, same), isTrue);
       expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, different), isFalse);
     });
+
+    test('checks every stable identifier available on the selected camera', () {
+      const expected = CameraDevice(id: 'a', ipAddress: '192.0.2.10', macAddress: '00:11:22:33:44:55', serialNumber: 'SERIAL-1', manufacturer: 'Acme');
+      const same = CameraDevice(id: 'b', ipAddress: '192.0.2.99', macAddress: '0011.2233.4455', serialNumber: 'SERIAL-1', manufacturer: 'ACME');
+      const wrongSerial = CameraDevice(id: 'c', ipAddress: '192.0.2.99', macAddress: '0011.2233.4455', serialNumber: 'SERIAL-2', manufacturer: 'ACME');
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, same), isTrue);
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, wrongSerial), isFalse);
+    });
   });
 }
