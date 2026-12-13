@@ -50,15 +50,11 @@ class LocalDataStore {
   Future<Map<String, dynamic>?> _read(String name) async {
     final file = await _file(name);
     if (!await file.exists()) return null;
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      return decoded is Map<String, dynamic> ? decoded : null;
-    } on FormatException {
-      // A malformed store is ignored rather than partially imported.
-      return null;
-    } on FileSystemException {
-      return null;
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map<String, dynamic>) {
+      throw FormatException('The $name store must contain a JSON object.');
     }
+    return decoded;
   }
 
   Future<void> _write(String name, Map<String, dynamic> value) async {
@@ -86,9 +82,12 @@ class LocalDataStore {
 
   Future<List<CameraDevice>> loadInventory() async {
     final root = await _read('inventory.json');
-    if (root == null || root['schemaVersion'] != _schemaVersion) return [];
+    if (root == null) return [];
+    if (root['schemaVersion'] != _schemaVersion) {
+      throw const FormatException('Unsupported saved-inventory schema version. The original file was left unchanged.');
+    }
     final raw = root['devices'];
-    if (raw is! List) return [];
+    if (raw is! List) throw const FormatException('Saved inventory has an invalid devices collection.');
     return raw.whereType<Map>().map((entry) {
       try {
         final device = CameraDevice.fromJson(Map<String, dynamic>.from(entry));
@@ -134,9 +133,12 @@ class LocalDataStore {
 
   Future<List<OperationHistoryEntry>> loadHistory() async {
     final root = await _read('history.json');
-    if (root == null || root['schemaVersion'] != _schemaVersion) return [];
+    if (root == null) return [];
+    if (root['schemaVersion'] != _schemaVersion) {
+      throw const FormatException('Unsupported operation-history schema version. The original file was left unchanged.');
+    }
     final raw = root['entries'];
-    if (raw is! List) return [];
+    if (raw is! List) throw const FormatException('Operation history has an invalid entries collection.');
     return raw.whereType<Map>().map((entry) {
       try {
         return OperationHistoryEntry.fromMap(Map<String, Object?>.from(entry));
