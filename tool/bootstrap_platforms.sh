@@ -313,7 +313,7 @@ if plist.exists():
     if key not in content:
         entry = key + "\n    <string>Discover and configure compatible cameras on your local network.</string>\n"
         content = content.replace("</dict>", entry + "</dict>", 1)
-        plist.write_text(content)
+    plist.write_text(content)
 
 app_delegate = Path("ios/Runner/AppDelegate.swift")
 if app_delegate.exists():
