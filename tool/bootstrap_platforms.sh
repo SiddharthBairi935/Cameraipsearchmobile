@@ -265,6 +265,16 @@ manifest = Path("android/app/src/main/AndroidManifest.xml")
 if manifest.exists():
     content = manifest.read_text()
     content = re.sub(r'android:label="[^"]+"', 'android:label="Oxita Camera IP Search"', content, count=1)
+    # Many IP cameras expose their first-time setup UI over plain HTTP.
+    # Android 9+ blocks cleartext WebView loads unless explicitly allowed.
+    # The in-app WebView enforces an exact selected-camera host allowlist,
+    # blocks external navigation/resources, and never stores credentials.
+    if "android:usesCleartextTraffic" not in content:
+        content = content.replace(
+            "<application",
+            '<application android:usesCleartextTraffic="true"',
+            1,
+        )
     permissions = [
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
@@ -284,6 +294,16 @@ if manifest.exists():
 plist = Path("ios/Runner/Info.plist")
 if plist.exists():
     content = plist.read_text()
+    # Permit local-network camera HTTP pages in WKWebView without relaxing
+    # transport security for ordinary remote web content.
+    if "<key>NSAppTransportSecurity</key>" not in content:
+        ats = """<key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+"""
+        content = content.replace("</dict>", ats + "</dict>", 1)
     display_key = "<key>CFBundleDisplayName</key>"
     if display_key in content:
         content = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)", r"\1Oxita Camera IP Search\2", content, count=1)
