@@ -252,7 +252,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
         ),
         IconButton(
           tooltip: 'Reload camera page',
-          onPressed: () => _controller.reload(),
+          onPressed: () async { await _controller.reload(); },
           icon: const Icon(Icons.refresh),
         ),
       ],
