@@ -90,7 +90,12 @@ class CameraWebEndpointDetector {
   static Future<CameraWebProbeResponse?> _probeHttp(Uri initialUri) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 1400)
-      ..idleTimeout = const Duration(seconds: 1);
+      ..idleTimeout = const Duration(seconds: 1)
+      // This client performs only unauthenticated endpoint probes. A
+      // self-signed certificate may identify a camera web UI; the actual
+      // WebView request still requires an explicit user confirmation.
+      ..badCertificateCallback = (certificate, host, port) =>
+          host.toLowerCase() == initialUri.host.toLowerCase();
     try {
       Future<_CameraHttpResponse?> send(Uri uri, String method) async {
         final request = await client.openUrl(method, uri)
