@@ -32,18 +32,23 @@ class DeviceIdentityMatcher {
     final expectedMac = _normalizeMac(expected.macAddress);
     if (expectedMac.isNotEmpty) {
       final observedMac = _normalizeMac(observed.macAddress);
-      return observedMac.isNotEmpty && expectedMac == observedMac;
+      if (observedMac.isEmpty || expectedMac != observedMac) return false;
     }
 
     final expectedSerial = expected.serialNumber.trim();
     final observedSerial = observed.serialNumber.trim();
     final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
     final observedManufacturer = observed.manufacturer.trim().toLowerCase();
-    return expectedSerial.isNotEmpty &&
-        observedSerial.toLowerCase() == expectedSerial.toLowerCase() &&
-        _knownManufacturer(expectedManufacturer) &&
-        _knownManufacturer(observedManufacturer) &&
-        observedManufacturer == expectedManufacturer;
+    final hasSerialIdentity = expectedSerial.isNotEmpty &&
+        _knownManufacturer(expectedManufacturer);
+    if (hasSerialIdentity) {
+      if (observedSerial.toLowerCase() != expectedSerial.toLowerCase() ||
+          !_knownManufacturer(observedManufacturer) ||
+          observedManufacturer != expectedManufacturer) {
+        return false;
+      }
+    }
+    return expectedMac.isNotEmpty || hasSerialIdentity;
   }
 
   static bool matches(CameraDevice expected, CameraDevice observed) {
