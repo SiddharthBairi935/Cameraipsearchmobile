@@ -588,7 +588,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         setState(() => reachabilityProgress =
             'Post-setup verification · discovery attempt $round of 3');
       }
-      await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
+      await discovery.startDiscovery(
+        interfaceName: interfaceName ?? '',
+        continuous: false,
+        // The first attempt starts a fresh session and its subnet sweep.
+        // Later attempts must preserve that sweep while restarting protocol
+        // discovery; otherwise startDiscovery rejects them as overlapping.
+        preserveSession: round > 1,
+      );
       for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
         await Future.delayed(const Duration(milliseconds: 200));
         if (!mounted) {
