@@ -1,4 +1,3 @@
-// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -32,6 +31,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   Uri? _currentUri;
   bool _allowHttpFallback = false;
   bool _cameraSessionCleared = false;
+  bool _allowRoutePop = false;
 
   @override
   void initState() {
@@ -287,7 +287,11 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
 
   Future<void> _finishSetup(bool completed) async {
     await _clearCameraWebSession();
-    if (mounted) Navigator.of(context).pop(completed);
+    if (!mounted) return;
+    setState(() => _allowRoutePop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop(completed);
+    });
   }
 
   @override
@@ -297,10 +301,12 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   }
 
   @override
-  Widget build(BuildContext context) => WillPopScope(
-    onWillPop: () async {
-      await _clearCameraWebSession();
-      return true;
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: _allowRoutePop,
+    onPopInvokedWithResult: (didPop, result) async {
+      if (!didPop && !_allowRoutePop) {
+        await _finishSetup(false);
+      }
     },
     child: Scaffold(
     appBar: AppBar(
@@ -340,7 +346,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
             tooltip: 'Forward',
             onPressed: _canGoForward ? () async {
               await _controller.goForward();
-              _refreshHistory();
+              await _refreshHistory();
             } : null,
             icon: const Icon(Icons.arrow_forward),
           ),
