@@ -685,13 +685,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final name = device.manufacturer.trim();
       final normalized = name.toLowerCase();
       if (name.isEmpty || normalized == 'unknown' || normalized == 'oxita' ||
-          normalized == 'onvif device (manufacturer unknown)') continue;
+          normalized == 'onvif device (manufacturer unknown)') {
+        continue;
+      }
       byNormalizedName.putIfAbsent(normalized, () => name);
     }
     final vendors = byNormalizedName.values.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final options = <String>['All manufacturers', ...vendors, 'ONVIF devices', 'Oxita devices', 'Other / unknown'];
-    if (!options.contains(manufacturerFilter)) options.insert(1, manufacturerFilter);
+    if (!options.contains(manufacturerFilter)) {
+      options.insert(1, manufacturerFilter);
+    }
     return options;
   }
 
