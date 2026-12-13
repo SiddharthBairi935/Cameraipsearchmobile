@@ -48,3 +48,9 @@ CameraStreamUriResult buildCameraStreamUri({
       : parsed.replace(userInfo: '${username.trim()}:$password');
   return CameraStreamUriResult.success(uri);
 }
+
+/// Removes URL user-info and query strings from player errors before display.
+/// RTSP query parameters may contain credentials on some camera firmware.
+String redactCameraStreamError(String message) => message
+    .replaceAll(RegExp(r'://[^/@\s]+:[^/@\s]+@'), '://***@')
+    .replaceAll(RegExp(r'\?[^\s#]+'), '?[redacted]');

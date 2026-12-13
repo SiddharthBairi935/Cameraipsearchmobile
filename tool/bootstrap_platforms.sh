@@ -218,6 +218,7 @@ from pathlib import Path
 # template spelling. Fail loudly if the template changes unexpectedly.
 import re
 import os
+import plistlib
 
 compile_sdk_updated = False
 for gradle_file in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]:
@@ -267,8 +268,10 @@ if manifest.exists():
     content = re.sub(r'android:label="[^"]+"', 'android:label="Oxita Camera IP Search"', content, count=1)
     # Many IP cameras expose their first-time setup UI over plain HTTP.
     # Android 9+ blocks cleartext WebView loads unless explicitly allowed.
-    # The in-app WebView enforces an exact selected-camera host allowlist,
-    # blocks external navigation/resources, and never stores credentials.
+    # The in-app WebView restricts top-level navigation to the selected camera
+    # host and prompts before accepting that camera's self-signed TLS cert.
+    # The plugin does not expose a cross-platform subresource request allowlist.
+    # This cleartext setting is app-wide, not restricted to camera IPs.
     if "android:usesCleartextTraffic" not in content:
         content = content.replace(
             "<application",
@@ -293,28 +296,43 @@ if manifest.exists():
 
 plist = Path("ios/Runner/Info.plist")
 if plist.exists():
-    content = plist.read_text()
-    # Permit local-network camera HTTP pages in WKWebView without relaxing
-    # transport security for ordinary remote web content.
-    if "<key>NSAppTransportSecurity</key>" not in content:
-        ats = """<key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsLocalNetworking</key>
-        <true/>
-    </dict>
-"""
-        content = content.replace("</dict>", ats + "</dict>", 1)
-    display_key = "<key>CFBundleDisplayName</key>"
-    if display_key in content:
-        content = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)", r"\1Oxita Camera IP Search\2", content, count=1)
-    else:
-        content = content.replace("</dict>", display_key + "\n    <string>Oxita Camera IP Search</string>\n</dict>", 1)
-    key = "<key>NSLocalNetworkUsageDescription</key>"
-    if key not in content:
-        entry = key + "\n    <string>Discover and configure compatible cameras on your local network.</string>\n"
-        content = content.replace("</dict>", entry + "</dict>", 1)
-    plist.write_text(content)
+    with plist.open("rb") as stream:
+        plist_data = plistlib.load(stream)
+    ats = plist_data.setdefault("NSAppTransportSecurity", {})
+    if not isinstance(ats, dict):
+        ats = {}
+        plist_data["NSAppTransportSecurity"] = ats
+    ats.setdefault("NSAllowsLocalNetworking", True)
+    plist_data["CFBundleDisplayName"] = "Oxita Camera IP Search"
+    plist_data["NSLocalNetworkUsageDescription"] = (
+        "Discover and configure compatible cameras on your local network."
+    )
+    with plist.open("wb") as stream:
+        plistlib.dump(plist_data, stream, fmt=plistlib.FMT_XML, sort_keys=False)
 
+# Request the iOS multicast entitlement used by ONVIF WS-Discovery and SSDP.
+# Apple must approve this capability and the provisioning profile must include it.
+entitlements = Path("ios/Runner/Runner.entitlements")
+if entitlements.parent.exists():
+    entitlements.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.developer.networking.multicast</key>
+    <true/>
+</dict>
+</plist>
+""")
+    project = Path("ios/Runner.xcodeproj/project.pbxproj")
+    if project.exists():
+        project_content = project.read_text()
+        bundle_id = "PRODUCT_BUNDLE_IDENTIFIER = com.oxita.cameraIpSearchMobile;"
+        if "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" not in project_content:
+            project_content = project_content.replace(
+                bundle_id,
+                bundle_id + "\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;"
+            )
+        project.write_text(project_content)
 app_delegate = Path("ios/Runner/AppDelegate.swift")
 if app_delegate.exists():
     content = app_delegate.read_text()

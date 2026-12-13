@@ -46,10 +46,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
     _errorSubscription = _player.stream.error.listen((message) {
       if (!mounted) return;
       setState(() {
-        _error = message.replaceAll(
-          RegExp(r'://[^/@\s]+:[^/@\s]+@'),
-          '://***@',
-        );
+        _error = redactCameraStreamError(message);
         _connecting = false;
         _connected = false;
         _opened = false;
@@ -95,10 +92,7 @@ class _CameraLiveViewPageState extends State<CameraLiveViewPage> {
       setState(() {
         _connecting = false;
         _connected = false;
-        _error = error.toString().replaceAll(
-          RegExp(r'://[^/@\s]+:[^/@\s]+@'),
-          '://***@',
-        );
+        _error = redactCameraStreamError(error.toString());
         _opened = false;
       });
     }

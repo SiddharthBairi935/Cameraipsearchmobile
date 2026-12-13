@@ -23,7 +23,7 @@ Before publishing:
 6. Implement and validate Android Keystore/iOS Keychain credential storage before claiming persistent credential support.
 7. Generate an SBOM and review third-party licenses and privacy disclosures.
 8. Configure Android signing and iOS signing/provisioning through protected GitHub environments or a release service. Never commit signing keys or provisioning profiles.
-9. Test install, upgrade, data preservation, uninstall and rollback on supported devices.
+9. Test install, upgrade, app-private JSON data preservation, uninstall and rollback on supported devices.
 10. Publish checksums, release notes, privacy notice, support policy and tested device/firmware matrix.
 
 A green CI run, debug APK or simulator bundle is not a production release approval. iOS multicast entitlement approval is a separate external gate.

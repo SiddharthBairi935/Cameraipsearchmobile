@@ -26,7 +26,7 @@ CP PLUS, Prama, Hikvision and Dahua are adapter targets, not claims of complete 
 
 ## Security
 
-Credentials remain in platform secure storage and must never enter logs or operation history. Sensitive writes require strong identity (MAC or manufacturer plus serial), network preflight, address-conflict checks, and post-write rediscovery/read-back of IP, subnet, gateway, DNS and DHCP. Do not weaken TLS validation globally or follow cross-host redirects. Reboot and factory reset remain explicit confirmed actions.
+Credentials are session-only by default; only explicitly opted-in accounts are stored in Android Keystore / iOS Keychain. Credentials must never enter logs or operation history. Sensitive writes require strong identity (MAC or manufacturer plus serial), network preflight, address-conflict checks, and post-write rediscovery/read-back of IP, subnet, gateway, DNS and DHCP. Do not weaken TLS validation globally or follow cross-host redirects. Reboot and factory reset remain explicit confirmed actions.
 
 ## Qualification
 

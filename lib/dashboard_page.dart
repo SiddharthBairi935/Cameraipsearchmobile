@@ -139,7 +139,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   late final OnvifDeviceService onvifService;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
-  static const localDataStore = LocalDataStore();
+  static final localDataStore = LocalDataStore();
   List<CameraDevice> savedInventory = [];
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
@@ -154,6 +154,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   String? interfaceName, focusedDeviceKey;
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
+  Timer? _inventoryPersistDebounce;
+  String? localStoreWarning;
 
   @override
   void initState() {
@@ -274,41 +276,49 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   Future<void> _load() async {
+    List<NetworkInterface> found = [];
     try {
-      final found = await NetworkInterface.list(
+      found = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
         includeLinkLocal: true,
       );
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        interfaces = found;
-        interfaceName = found.isEmpty ? null : '';
-        loading = false;
-      });
-      await _loadNativeInterfaceDetails(interfaceName);
-      try {
-        final restoredInventory = await localDataStore.loadInventory();
-        final restoredHistory = await localDataStore.loadHistory();
-        if (mounted) {
-          setState(() {
-            savedInventory = restoredInventory;
-            historyEntries = restoredHistory;
-          });
-        }
-      } catch (error) {
-        await diagnostics.log('warning', 'Local inventory/history could not be restored: $error');
-      }
     } catch (error) {
-      if (mounted) setState(() => loading = false);
-      _msg('Could not load network interfaces: $error');
+      await diagnostics.log('warning', 'Network interface enumeration failed: $error');
+      if (mounted) _msg('Could not enumerate network interfaces. Saved local data will still be loaded.');
+    }
+    if (!mounted) return;
+    setState(() {
+      interfaces = found;
+      interfaceName = '';
+      loading = false;
+    });
+    await _loadNativeInterfaceDetails(interfaceName);
+
+    final restoreWarnings = <String>[];
+    try {
+      final restoredInventory = await localDataStore.loadInventory();
+      if (mounted) setState(() => savedInventory = restoredInventory);
+    } catch (error) {
+      restoreWarnings.add('saved inventory');
+      await diagnostics.log('warning', 'Local inventory could not be restored: $error');
+    }
+    try {
+      final restoredHistory = await localDataStore.loadHistory();
+      if (mounted) setState(() => historyEntries = restoredHistory);
+    } catch (error) {
+      restoreWarnings.add('operation history');
+      await diagnostics.log('warning', 'Local operation history could not be restored: $error');
+    }
+    if (mounted) {
+      setState(() => localStoreWarning = restoreWarnings.isEmpty
+          ? null
+          : 'Could not load ${restoreWarnings.join(' and ')}. Original local files were preserved.');
     }
   }
 
-  // Device observations are session-only. The discovery service owns the
-  // in-memory live set; this listener never writes a snapshot to disk.
+  // Live observations remain session-scoped; saved inventory is persisted
+  // separately after a short quiet period to avoid one disk write per probe.
   void _changed() {
     if (!mounted) {
         return;
@@ -319,7 +329,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       focusedDeviceKey = null;
     }
     setState(() {});
-    unawaited(_persistSavedInventory());
+    _inventoryPersistDebounce?.cancel();
+    _inventoryPersistDebounce = Timer(const Duration(milliseconds: 450), () {
+      unawaited(_persistSavedInventory());
+    });
   }
 
   Future<void> _persistSavedInventory() async {
@@ -327,6 +340,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       final merged = await localDataStore.mergeInventory(discovery.devices);
       if (mounted) setState(() => savedInventory = merged);
     } catch (error) {
+      if (mounted) setState(() => localStoreWarning = 'Saved inventory could not be updated. The previous local file was preserved.');
       await diagnostics.log('warning', 'Local inventory save failed: $error');
     }
   }
@@ -334,6 +348,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _inventoryPersistDebounce?.cancel();
+      unawaited(_persistSavedInventory());
       if (discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning) {
         unawaited(discovery.cancelDiscovery());
       }
@@ -342,7 +358,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); search.dispose(); super.dispose(); }
+  void dispose() { _inventoryPersistDebounce?.cancel(); WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); search.dispose(); super.dispose(); }
   NetworkInterface? get activeInterface {
     for (final item in interfaces) {
       if (item.name == interfaceName) return item;
@@ -444,7 +460,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _record(String operation, String target, String outcome, String details) async {
     final entry = OperationHistoryEntry(
-      id: historyEntries.isEmpty ? 1 : historyEntries.first.id + 1,
+      id: DateTime.now().microsecondsSinceEpoch,
       occurredAt: DateTime.now().toUtc(),
       operation: operation,
       target: target,
@@ -457,14 +473,23 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (historyEntries.length > 250) historyEntries.removeLast();
       });
     }
-    await localDataStore.saveHistory(historyEntries);
+    try {
+      await localDataStore.saveHistory(historyEntries);
+    } catch (error) {
+      if (mounted) setState(() => localStoreWarning = 'Operation history could not be saved. The previous local file was preserved.');
+      await diagnostics.log('warning', 'Local operation history save failed: $error');
+    }
     await diagnostics.log(outcome.toLowerCase() == 'failed' ? 'error' : 'info',
         '$operation | $target | $outcome | $details');
   }
 
   Future<void> _refreshHistory() async {
-    final restored = await localDataStore.loadHistory();
-    if (mounted) setState(() => historyEntries = restored);
+    try {
+      final restored = await localDataStore.loadHistory();
+      if (mounted) setState(() => historyEntries = restored);
+    } catch (error) {
+      if (mounted) _msg('Could not read saved operation history: $error');
+    }
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
@@ -524,7 +549,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           'Activation probe: ${assessment.activationProbeStatus.name}\n'
           'Activation verified: ${assessment.activationVerified ? 'Yes' : 'No'}\n'
           'Limitations: ${assessment.limitations.join(' | ')}\n'
-          'Setup URL: $uri\n\n'
+          'Setup URL: $uri\n'
+          'Connection security: ${uri.scheme.toUpperCase()}\n'
+          '${uri.scheme == 'http' ? 'Warning: HTTP is unencrypted. Camera page contents and credentials may be visible to other devices on the network. Continue only on a trusted local network.\n\n' : 'HTTPS protects the connection when the camera certificate is trusted. A self-signed certificate requires a separate one-time confirmation.\n\n'}'
           'The camera will perform its own documented activation. Oxita will not guess credentials or mark activation successful just because this page opens.',
         ),
         actions: [
@@ -566,7 +593,14 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         setState(() => reachabilityProgress =
             'Post-setup verification · discovery attempt $round of 3');
       }
-      await discovery.startDiscovery(interfaceName: interfaceName ?? '', continuous: false);
+      await discovery.startDiscovery(
+        interfaceName: interfaceName ?? '',
+        continuous: false,
+        // The first attempt starts a fresh session and its subnet sweep.
+        // Later attempts must preserve that sweep while restarting protocol
+        // discovery; otherwise startDiscovery rejects them as overlapping.
+        preserveSession: round > 1,
+      );
       for (var tick = 0; tick < 60 && discovery.isScanning; tick++) {
         await Future.delayed(const Duration(milliseconds: 200));
         if (!mounted) {
@@ -588,7 +622,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (!mounted) {
         return;
       }
-        if (DeviceIdentityMatcher.matches(target, candidate)) continue;
+        final isIdentityCandidate = DeviceIdentityMatcher.matches(target, candidate) ||
+            (candidate.ipAddress == target.ipAddress &&
+                candidate.interfaceName == target.interfaceName);
+        if (!isIdentityCandidate) {
+          continue;
+        }
         try {
           await discovery.refreshDeviceInfo(candidate);
         } catch (error) {
@@ -599,7 +638,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
       if (hasStrongIdentity) {
         for (final candidate in discovery.devices) {
-          if (DeviceIdentityMatcher.matches(target, candidate)) {
+          if (DeviceIdentityMatcher.matchesStrongIdentity(target, candidate)) {
             matched = candidate;
             break;
           }
@@ -625,15 +664,22 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await _record('Device initialization verification', target.ipAddress,
           verificationTimedOut ? 'Timed out' : 'Not verified',
           hasStrongIdentity
-              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer after up to three discovery attempts.'
+              ? 'No rediscovered device matched the selected camera by MAC address or serial number plus manufacturer after up to three discovery attempts.'
               : 'The IP did not reappear after up to three discovery attempts; no strong identity evidence was available.');
       _msg('The camera could not be verified after setup. Initialization remains unverified.');
       return;
     }
 
     await discovery.refreshDeviceInfo(matched);
+    if (!hasStrongIdentity) {
+      await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
+          'The same IP responded on the selected interface, but no stable MAC or serial-number/manufacturer pair was available. Physical identity, network read-back and activation remain unverified.');
+      _msg('The IP is reachable again. Add or refresh stable identity information before treating the device as initialized.');
+      return;
+    }
+
     final refreshed = discovery.devices.firstWhere(
-      (candidate) => DeviceIdentityMatcher.matches(target, candidate),
+      (candidate) => DeviceIdentityMatcher.matchesStrongIdentity(target, candidate),
       orElse: () => matched!,
     );
     final readback = InitializationReadback.compare(target, refreshed);
@@ -643,16 +689,29 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       readback.hasComparableFields ? 'Read-back captured' : 'Read-back incomplete',
       readback.summary,
     );
-    if (!hasStrongIdentity) {
-      await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
-          'The same IP responded on the selected interface, but no stable MAC, ONVIF endpoint, or serial-number/manufacturer pair was available. Physical identity and activation remain unverified.');
-      _msg('The IP is reachable again. Add or refresh identity information before treating the device as initialized.');
-      return;
-    }
-
     await _record('Device initialization verification', matched.ipAddress, 'Identity matched',
         'Fresh discovery matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer. Activation status is not inferred from identity alone.');
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
+  }
+
+  List<String> get manufacturerOptions {
+    final byNormalizedName = <String, String>{};
+    for (final device in discovery.devices) {
+      final name = device.manufacturer.trim();
+      final normalized = name.toLowerCase();
+      if (name.isEmpty || normalized == 'unknown' || normalized == 'oxita' ||
+          normalized == 'onvif device (manufacturer unknown)') {
+        continue;
+      }
+      byNormalizedName.putIfAbsent(normalized, () => name);
+    }
+    final vendors = byNormalizedName.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final options = <String>['All manufacturers', ...vendors, 'ONVIF devices', 'Oxita devices', 'Other / unknown'];
+    if (!options.contains(manufacturerFilter)) {
+      options.insert(1, manufacturerFilter);
+    }
+    return options;
   }
 
   Future<void> _openLiveView(CameraDevice device) async {
@@ -700,16 +759,18 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
     final oxitaDevice = isOxitaDevice(d);
     final vendor = switch (manufacturerFilter) {
+      'All manufacturers' => true,
       'ONVIF devices' => hasOnvif,
       'Oxita devices' => oxitaDevice,
       'Other / unknown' => !hasOnvif && !oxitaDevice,
-      _ => true,
+      _ => d.manufacturer.trim().toLowerCase() == manufacturerFilter.trim().toLowerCase(),
     };
     final classification = DeviceClassifier.classify(d);
     final typeMatch = deviceTypeFilter == 'All device types' || classification.key == deviceTypeFilter.toLowerCase();
     final status = switch (statusFilter) {
       'Online' => isDeviceOnline(d),
       'Offline' => !isDeviceOnline(d),
+      'Not reachable' => ReachabilityPresentation.isNotReachable(d.reachabilityStatus),
       'Activated' => d.activationState == 'Activated',
       'Not activated' => d.activationState == 'Not activated',
       'Unverified candidates' => d.isCandidate,
@@ -1618,7 +1679,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     const SizedBox(height: 14),
     DropdownButtonFormField<String>(
       key: ValueKey(interfaceName), initialValue: interfaceName, isExpanded: true,
-      decoration: const InputDecoration(labelText: 'Network interface', prefixIcon: Icon(Icons.lan_outlined)),
+      decoration: const InputDecoration(labelText: 'Interface for subnet tools', prefixIcon: Icon(Icons.lan_outlined)),
       items: [const DropdownMenuItem<String>(value: '', child: Text('All active IPv4 interfaces')),
         ...interfaces.map((n) => DropdownMenuItem(value: n.name, child: Text(n.name)))],
       onChanged: (v) { setState(() => interfaceName = v); unawaited(_loadNativeInterfaceDetails(v)); },
@@ -1650,12 +1711,69 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (subnetProgress.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(subnetProgress, style: const TextStyle(color: muted))),
     const SizedBox(height: 8),
     _heading('Quick actions', 'Common field workflows'),
-    _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on the selected interface.', () => unawaited(_discover())),
+    _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on all active IPv4 interfaces.', () => unawaited(_discover())),
     _tool(Icons.lan, 'Scan subnet', 'Bounded TCP scan. Responding hosts remain unverified candidates.', () => unawaited(_subnet())),
     _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible live results.', () => unawaited(_reachability())),
     _tool(Icons.add_link, 'Add device manually', 'Add a known camera IP address or hostname.', () => unawaited(_manual())),
     _tool(Icons.devices_outlined, 'Open live devices', 'Search, filter, select and inspect currently discovered devices.', () => setState(() => tab = 1)),
   ]);
+
+  Widget _emptyDeviceState() {
+    final scanning = discovery.isScanning || discovery.isSubnetScanning;
+    final hasDevices = discovery.devices.isNotEmpty;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              scanning ? Icons.radar : hasDevices ? Icons.filter_alt_off : Icons.videocam_off_outlined,
+              size: 38,
+              color: muted,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              scanning ? 'Searching the network…' : hasDevices ? 'No devices match these filters' : 'No devices detected yet',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              scanning ? discovery.status : hasDevices
+                  ? 'Clear the search or filters to show the devices in this scan.'
+                  : 'Discover devices on Wi-Fi or Ethernet, or run a subnet scan for a known camera network.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 12, height: 1.4),
+            ),
+            if (scanning) ...[
+              const SizedBox(height: 16),
+              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+            ] else if (hasDevices) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => setState(() {
+                  search.clear();
+                  manufacturerFilter = 'All manufacturers';
+                  statusFilter = 'All statuses';
+                  deviceTypeFilter = 'All device types';
+                }),
+                icon: const Icon(Icons.filter_alt_off),
+                label: const Text('Clear filters'),
+              ),
+            ] else ...[
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => unawaited(_discover()),
+                icon: const Icon(Icons.radar),
+                label: const Text('Discover devices'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _devices() => Column(children: [
     Padding(
@@ -1667,15 +1785,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             Text('${visible.length} matching · ${discovery.devices.length} total',
               style: const TextStyle(color: muted, fontSize: 11)),
           ])),
-          IconButton(tooltip: 'Refresh current-session history', onPressed: () => setState(() {}),
-            icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'Export CSV', onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.file_download_outlined)),
         ]),
         const SizedBox(height: 7),
         DropdownButtonFormField<String>(
           key: ValueKey(interfaceName), initialValue: interfaceName, isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Discovery interface', prefixIcon: Icon(Icons.lan_outlined)),
+          decoration: const InputDecoration(isDense: true, labelText: 'Subnet / maintenance interface', prefixIcon: Icon(Icons.lan_outlined)),
           items: [const DropdownMenuItem<String>(value: '', child: Text('All active IPv4 interfaces')),
             ...interfaces.map((n) => DropdownMenuItem(value: n.name, child: Text(n.name)))],
           onChanged: (v) { setState(() => interfaceName = v); unawaited(_loadNativeInterfaceDetails(v)); },
@@ -1708,7 +1824,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           )),
         const SizedBox(height: 7),
         TextField(controller: search, onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search IP, MAC, model, serial or label')),
+          decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search IP, MAC, manufacturer, model, serial or label')),
         const SizedBox(height: 7),
         Row(children: [
           Expanded(child: DropdownButtonFormField<String>(
@@ -1722,11 +1838,22 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           Expanded(child: DropdownButtonFormField<String>(
             key: ValueKey(statusFilter), initialValue: statusFilter, isExpanded: true,
             decoration: const InputDecoration(isDense: true, labelText: 'Status'),
-            items: const ['All statuses','Online','Offline','Activated','Not activated','Unverified candidates']
+            items: const ['All statuses','Online','Offline','Not reachable','Activated','Not activated','Unverified candidates']
               .map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
             onChanged: (v) => setState(() => statusFilter = v ?? 'All statuses'),
           )),
         ]),
+        const SizedBox(height: 7),
+        DropdownButtonFormField<String>(
+          key: ValueKey(manufacturerFilter),
+          initialValue: manufacturerFilter,
+          isExpanded: true,
+          decoration: const InputDecoration(isDense: true, labelText: 'Manufacturer / discovery source'),
+          items: manufacturerOptions
+              .map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis)))
+              .toList(),
+          onChanged: (value) => setState(() => manufacturerFilter = value ?? 'All manufacturers'),
+        ),
         const SizedBox(height: 4),
         Row(children: [
           TextButton(onPressed: () => setState(() => selected.addAll(visible.map(_key))), child: const Text('Select all')),
@@ -1737,7 +1864,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       ]),
     ),
     Expanded(child: loading ? const Center(child: CircularProgressIndicator()) :
-      visible.isEmpty ? const Center(child: Text('No matching devices. Discover cameras or adjust your filters.')) :
+      visible.isEmpty ? _emptyDeviceState() :
       ListView.builder(padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
         itemCount: visible.length, itemBuilder: (context, index) => _deviceCard(visible[index]))),
   ]);
@@ -1850,7 +1977,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _cap('Multi-camera IPv4 assignment','Sequential ONVIF writes with per-camera immediate preflight; Android/iOS currently fail closed when probe cannot prove clear',true),
     _cap('Firmware package candidate validation','Metadata + SHA-256 only · no signature verification or flashing',true),
     _cap('Bulk image settings','Not implemented',false),
-    _cap('Activation / reboot / firmware','Not implemented',false),
+    _cap('First-time vendor activation','Requires a verified model-specific activation workflow; opening the camera web page is not proof of activation',false),
+    _cap('Reboot / DHCP / DNS','ONVIF operations with confirmation and read-back where supported',true),
+    _cap('Firmware flashing','Not implemented · package candidate validation only',false),
     _cap('NVR channels','Not implemented',false),
     _cap('CP Plus / Hikvision / Prama adapters','No verified vendor adapters',false),
   ]);
@@ -1989,7 +2118,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         subtitle: Text('The desktop main branch only validates package metadata and SHA-256 candidates. Vendor signature verification, authorized transport and recovery are not implemented.'),
       )),
       const SizedBox(height: 8),
-      _cap('Factory reset', 'ONVIF Soft/Hard request · camera support and authorization required', true),
+      _cap('Factory reset', 'Disabled pending exact-model and firmware validation', false),
       _cap('Reboot', 'ONVIF SystemReboot request · explicit confirmation; acceptance is not completion', true),
       _cap('DHCP / DNS write configuration', 'ONVIF writes with read-back verification', true),
       const SizedBox(height: 14),
@@ -2051,8 +2180,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Widget _savedInventoryPage() => RefreshIndicator(
     onRefresh: () async {
-      final restored = await localDataStore.loadInventory();
-      if (mounted) setState(() => savedInventory = restored);
+      try {
+        final restored = await localDataStore.loadInventory();
+        if (mounted) setState(() => savedInventory = restored);
+      } catch (error) {
+        if (mounted) _msg('Could not read saved inventory: $error');
+      }
     },
     child: ListView(
       padding: const EdgeInsets.all(18),
@@ -2151,6 +2284,48 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     ],
   );
 
+  Widget _more() => DefaultTabController(
+    length: 3,
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _heading('More', 'Saved inventory, operation history and app settings'),
+          ),
+        ),
+        if (localStoreWarning != null)
+          Material(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(children: [
+                const Icon(Icons.warning_amber_rounded, size: 18),
+                const SizedBox(width: 8),
+                Expanded(child: Text(localStoreWarning!, style: const TextStyle(fontSize: 11))),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Dismiss storage warning',
+                  onPressed: () => setState(() => localStoreWarning = null),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ]),
+            ),
+          ),
+        const TabBar(
+          isScrollable: true,
+          tabs: [Tab(text: 'Saved devices'), Tab(text: 'History'), Tab(text: 'Settings')],
+        ),
+        Expanded(
+          child: TabBarView(
+            children: [_savedInventoryPage(), _history(), _settings()],
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Row(children:[
@@ -2160,15 +2335,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       const Expanded(child:Text('CAMERA DEVICE MANAGER',maxLines:1,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:9,color:muted,fontWeight:FontWeight.w800,letterSpacing:1))),
     ]),actions:[IconButton(onPressed:()=>unawaited(_help()),icon:const Icon(Icons.help_outline),tooltip:'Help'),IconButton(onPressed:()=>unawaited(_manual()),icon:const Icon(Icons.add_circle_outline),tooltip:'Add device'),IconButton(onPressed:()=>unawaited(_export()),icon:const Icon(Icons.file_download),tooltip:'Export CSV')]),
-    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_history(),_settings(),_savedInventoryPage()])),
+    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_more()])),
     floatingActionButton:tab<2?FloatingActionButton.extended(onPressed:()=>unawaited(_discover()),backgroundColor:red,foregroundColor:Colors.white,
-      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isLiveSession?'Stop discovery':'Discover devices')):null,
+      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning ? 'Stop scan' : 'Discover devices')):null,
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
-      NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
-      NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
-      NavigationDestination(icon:Icon(Icons.history),label:'History'),
-      NavigationDestination(icon:Icon(Icons.settings_outlined),label:'Settings'),
-      NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Saved'),
+      NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),
+      NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
+      NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),
+      NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
+      NavigationDestination(icon:Icon(Icons.more_horiz),label:'More'),
     ]),
   );
 }

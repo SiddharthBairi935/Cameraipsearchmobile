@@ -21,10 +21,10 @@ The test suite covers:
 - ONVIF HTTP/SOAP: identity response, SOAP fault and oversized response rejection.
 - HTTP Basic/Digest challenge handling and SOAP request-body replay.
 - Manual IP/hostname validation.
-- SQLite quick_check, version-one migration, operation history retention and damaged-database preservation.
+- App-private JSON inventory/history schema handling, serialized concurrent inventory read/merge/write operations, session-token removal, operation-history redaction and preservation of malformed inventory files.
 - Diagnostic log rotation and redaction of usernames, passwords, Basic/Bearer/Digest authorization, URL user-info and XML credential elements.
 
-The fixtures mirror selected desktop simulator cases; they are not a replacement for running the desktop Python simulator against a physical phone.
+The fixtures mirror selected desktop simulator cases; they are not a replacement for running the desktop Python simulator against a physical phone. Local JSON persistence tests use an injected temporary directory so they do not depend on platform plugins.
 
 ## Physical Android validation
 

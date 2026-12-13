@@ -53,5 +53,14 @@ void main() {
         password: 'secret',
       ).isSuccess, isFalse);
     });
+
+    test('redacts credentials in RTSP query strings from player errors', () {
+      final safe = redactCameraStreamError(
+        'Failed to open rtsp://192.168.1.50/live?user=admin&password=hidden',
+      );
+      expect(safe, contains('?[redacted]'));
+      expect(safe, isNot(contains('hidden')));
+      expect(safe, isNot(contains('admin')));
+    });
   });
 }

@@ -1,0 +1,85 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:camera_ip_search_mobile/models/camera_device.dart';
+import 'package:camera_ip_search_mobile/models/operation_history_entry.dart';
+import 'package:camera_ip_search_mobile/services/local_data_store.dart';
+
+void main() {
+  group('LocalDataStore', () {
+    late Directory directory;
+    late LocalDataStore store;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('oxita-local-store-');
+      store = LocalDataStore(directoryProvider: () async => directory);
+    });
+
+    tearDown(() async {
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    test('serializes concurrent inventory read-merge-write operations', () async {
+      const first = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', macAddress: '00:11:22:33:44:55');
+      const second = CameraDevice(id: 'camera-b', ipAddress: '192.168.1.11', macAddress: '00:11:22:33:44:66');
+      await Future.wait([store.mergeInventory([first]), store.mergeInventory([second])]);
+      final restored = await store.loadInventory();
+      expect(restored.map((device) => device.ipAddress).toSet(), {'192.168.1.10', '192.168.1.11'});
+    });
+
+    test('strips session interface tokens and reachability on reload', () async {
+      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', isCandidate: true, reachabilityStatus: 'Reachable');
+      await store.mergeInventory([device]);
+      final restored = (await store.loadInventory()).single;
+      expect(restored.networkInterfaceToken, isEmpty);
+      expect(restored.isCandidate, isFalse);
+      expect(restored.reachabilityStatus, 'Not checked');
+    });
+
+    test('does not overwrite malformed inventory during a merge', () async {
+      final file = File('${directory.path}/inventory.json');
+      const corrupt = '{"schemaVersion":1,"devices":[{"id":';
+      await file.writeAsString(corrupt);
+      await expectLater(
+        store.mergeInventory(const [CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10')]),
+        throwsFormatException,
+      );
+      expect(await file.readAsString(), corrupt);
+    });
+
+    test('merges concurrent history saves instead of dropping earlier entries', () async {
+      final first = OperationHistoryEntry(id: 101, occurredAt: DateTime.utc(2026, 12, 12), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'first');
+      final second = OperationHistoryEntry(id: 102, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Reachability', target: '192.168.1.11', outcome: 'Completed', details: 'second');
+      await Future.wait([store.saveHistory([first]), store.saveHistory([second])]);
+      final restored = await store.loadHistory();
+      expect(restored.map((entry) => entry.id).toSet(), {101, 102});
+      expect(restored.first.id, 102);
+    });
+
+    test('does not overwrite malformed history during a save', () async {
+      final file = File('${directory.path}/history.json');
+      const corrupt = '{"schemaVersion":1,"entries":[{"id":';
+      await file.writeAsString(corrupt);
+      final entry = OperationHistoryEntry(id: 103, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'new');
+      await expectLater(store.saveHistory([entry]), throwsFormatException);
+      expect(await file.readAsString(), corrupt);
+    });
+
+    test('merges the same camera when MAC formatting differs', () async {
+      const first = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', macAddress: '00:11:22:33:44:55', manufacturer: 'CP PLUS');
+      const refreshed = CameraDevice(id: 'camera-b', ipAddress: '192.168.1.99', macAddress: '0011.2233.4455', manufacturer: 'CP PLUS');
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([refreshed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.ipAddress, '192.168.1.99');
+    });
+
+    test('reads wait for pending writes to finish', () async {
+      final entry = OperationHistoryEntry(id: 201, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'read-after-write');
+      final write = store.saveHistory([entry]);
+      final read = store.loadHistory();
+      await write;
+      expect((await read).single.id, 201);
+    });
+  });
+}

@@ -1,4 +1,6 @@
-# Live-only device discovery
+# Live-only device discovery (historical milestone)
+
+**Status:** This document records an earlier live-only design milestone. It is superseded by the current app-private JSON saved inventory and bounded operation-history implementation described in [desktop-main-parity.md](desktop-main-parity.md) and [cross-platform-feature-parity.md](cross-platform-feature-parity.md). Do not use this historical checklist as the current persistence requirement.
 
 Oxita Camera IP Search is a live network scanner, not a persistent inventory manager.
 
