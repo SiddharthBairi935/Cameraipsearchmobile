@@ -859,7 +859,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       if (!_cancelSubnet && !_disposed) {
         _subnetPhase = 'Deep scan';
         _setStatus(
-          'Fast discovery complete · ${candidateAddresses.length} candidates · '
+          'Fast discovery complete · $candidateAddresses.length candidates · '
           'starting deep scan · elapsed $subnetElapsedLabel',
         );
         await runPhase(deepSubnetPorts, 'Deep scan');
@@ -873,10 +873,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final cancelled = _cancelSubnet;
     _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
-        ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${candidateAddresses.length} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. ${candidateAddresses.length} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
+        ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); $candidateAddresses.length candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
+        : 'Subnet scan complete. $candidateAddresses.length unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
     _setStatus(_lastSubnetScanSummary!);
-    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${candidateAddresses.length} unverified candidate(s) found in ${subnetElapsedLabel}.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; $candidateAddresses.length unverified candidate(s) found in $subnetElapsedLabel.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
