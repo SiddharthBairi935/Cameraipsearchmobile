@@ -722,6 +722,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final status = switch (statusFilter) {
       'Online' => isDeviceOnline(d),
       'Offline' => !isDeviceOnline(d),
+      'Not reachable' => ReachabilityPresentation.isNotReachable(d.reachabilityStatus),
       'Activated' => d.activationState == 'Activated',
       'Not activated' => d.activationState == 'Not activated',
       'Unverified candidates' => d.isCandidate,
@@ -1669,6 +1670,63 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _tool(Icons.devices_outlined, 'Open live devices', 'Search, filter, select and inspect currently discovered devices.', () => setState(() => tab = 1)),
   ]);
 
+  Widget _emptyDeviceState() {
+    final scanning = discovery.isScanning || discovery.isSubnetScanning;
+    final hasDevices = discovery.devices.isNotEmpty;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              scanning ? Icons.radar : hasDevices ? Icons.filter_alt_off : Icons.videocam_off_outlined,
+              size: 38,
+              color: muted,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              scanning ? 'Searching the network…' : hasDevices ? 'No devices match these filters' : 'No devices detected yet',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              scanning ? discovery.status : hasDevices
+                  ? 'Clear the search or filters to show the devices in this scan.'
+                  : 'Discover devices on Wi-Fi or Ethernet, or run a subnet scan for a known camera network.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 12, height: 1.4),
+            ),
+            if (scanning) ...[
+              const SizedBox(height: 16),
+              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+            ] else if (hasDevices) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => setState(() {
+                  search.clear();
+                  manufacturerFilter = 'All manufacturers';
+                  statusFilter = 'All statuses';
+                  deviceTypeFilter = 'All device types';
+                }),
+                icon: const Icon(Icons.filter_alt_off),
+                label: const Text('Clear filters'),
+              ),
+            ] else ...[
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => unawaited(_discover()),
+                icon: const Icon(Icons.radar),
+                label: const Text('Discover devices'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _devices() => Column(children: [
     Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 7),
@@ -1732,7 +1790,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           Expanded(child: DropdownButtonFormField<String>(
             key: ValueKey(statusFilter), initialValue: statusFilter, isExpanded: true,
             decoration: const InputDecoration(isDense: true, labelText: 'Status'),
-            items: const ['All statuses','Online','Offline','Activated','Not activated','Unverified candidates']
+            items: const ['All statuses','Online','Offline','Not reachable','Activated','Not activated','Unverified candidates']
               .map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
             onChanged: (v) => setState(() => statusFilter = v ?? 'All statuses'),
           )),
@@ -1758,7 +1816,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       ]),
     ),
     Expanded(child: loading ? const Center(child: CircularProgressIndicator()) :
-      visible.isEmpty ? const Center(child: Text('No matching devices. Discover cameras or adjust your filters.')) :
+      visible.isEmpty ? _emptyDeviceState() :
       ListView.builder(padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
         itemCount: visible.length, itemBuilder: (context, index) => _deviceCard(visible[index]))),
   ]);
