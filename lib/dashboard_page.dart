@@ -338,7 +338,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   Future<void> _persistSavedInventory() async {
     try {
       final merged = await localDataStore.mergeInventory(discovery.devices);
-      if (mounted) setState(() { savedInventory = merged; localStoreWarning = null; });
+      if (mounted) setState(() => savedInventory = merged);
     } catch (error) {
       if (mounted) setState(() => localStoreWarning = 'Saved inventory could not be updated. The previous local file was preserved.');
       await diagnostics.log('warning', 'Local inventory save failed: $error');
