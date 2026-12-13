@@ -48,5 +48,20 @@ void main() {
       const device = CameraDevice(id: 'a', ipAddress: '192.168.1.10', hardwareId: 'MODEL-HW-REV-A');
       expect(DeviceIdentityMatcher.hasStrongIdentity(device), isFalse);
     });
+
+    test('does not accept an endpoint match when a known MAC is missing', () {
+      const expected = CameraDevice(id: 'a', ipAddress: '192.0.2.10', macAddress: '00:11:22:33:44:55', onvifEndpoint: 'urn:uuid:camera-1');
+      const observed = CameraDevice(id: 'b', ipAddress: '192.0.2.99', onvifEndpoint: 'urn:uuid:camera-1');
+      expect(DeviceIdentityMatcher.matches(expected, observed), isTrue);
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, observed), isFalse);
+    });
+
+    test('strong identity requires the same MAC or serial/vendor pair', () {
+      const expected = CameraDevice(id: 'a', ipAddress: '192.0.2.10', serialNumber: 'SERIAL-1', manufacturer: 'Acme');
+      const same = CameraDevice(id: 'b', ipAddress: '192.0.2.99', serialNumber: 'serial-1', manufacturer: 'ACME');
+      const different = CameraDevice(id: 'c', ipAddress: '192.0.2.99', serialNumber: 'SERIAL-2', manufacturer: 'Acme');
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, same), isTrue);
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, different), isFalse);
+    });
   });
 }
