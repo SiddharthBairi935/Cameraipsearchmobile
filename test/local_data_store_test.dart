@@ -35,9 +35,15 @@ void main() {
       expect(restored.reachabilityStatus, 'Not checked');
     });
 
-    test('ignores malformed inventory without partially importing it', () async {
-      await File('${directory.path}/inventory.json').writeAsString('{"schemaVersion":1,"devices":[{"id":');
-      expect(await store.loadInventory(), isEmpty);
+    test('does not overwrite malformed inventory during a merge', () async {
+      final file = File('${directory.path}/inventory.json');
+      const corrupt = '{"schemaVersion":1,"devices":[{"id":';
+      await file.writeAsString(corrupt);
+      await expectLater(
+        store.mergeInventory(const [CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10')]),
+        throwsFormatException,
+      );
+      expect(await file.readAsString(), corrupt);
     });
   });
 }
