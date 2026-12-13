@@ -666,10 +666,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
 
     await discovery.refreshDeviceInfo(matched);
+    if (!hasStrongIdentity) {
+      await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
+          'The same IP responded on the selected interface, but no stable MAC or serial-number/manufacturer pair was available. Physical identity, network read-back and activation remain unverified.');
+      _msg('The IP is reachable again. Add or refresh stable identity information before treating the device as initialized.');
+      return;
+    }
+
     final refreshed = discovery.devices.firstWhere(
-      (candidate) => hasStrongIdentity
-          ? DeviceIdentityMatcher.matchesStrongIdentity(target, candidate)
-          : candidate.ipAddress == target.ipAddress && candidate.interfaceName == target.interfaceName,
+      (candidate) => DeviceIdentityMatcher.matchesStrongIdentity(target, candidate),
       orElse: () => matched!,
     );
     final readback = InitializationReadback.compare(target, refreshed);
@@ -679,13 +684,6 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       readback.hasComparableFields ? 'Read-back captured' : 'Read-back incomplete',
       readback.summary,
     );
-    if (!hasStrongIdentity) {
-      await _record('Device initialization verification', matched.ipAddress, 'Reachability only',
-          'The same IP responded on the selected interface, but no stable MAC, ONVIF endpoint, or serial-number/manufacturer pair was available. Physical identity and activation remain unverified.');
-      _msg('The IP is reachable again. Add or refresh identity information before treating the device as initialized.');
-      return;
-    }
-
     await _record('Device initialization verification', matched.ipAddress, 'Identity matched',
         'Fresh discovery matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer. Activation status is not inferred from identity alone.');
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
