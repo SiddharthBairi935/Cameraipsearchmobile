@@ -600,7 +600,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (!mounted) {
         return;
       }
-        if (DeviceIdentityMatcher.matches(target, candidate)) continue;
+        if (!DeviceIdentityMatcher.matches(target, candidate)) continue;
         try {
           await discovery.refreshDeviceInfo(candidate);
         } catch (error) {
@@ -611,7 +611,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
       if (hasStrongIdentity) {
         for (final candidate in discovery.devices) {
-          if (DeviceIdentityMatcher.matches(target, candidate)) {
+          if (DeviceIdentityMatcher.matchesStrongIdentity(target, candidate)) {
             matched = candidate;
             break;
           }
@@ -637,7 +637,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       await _record('Device initialization verification', target.ipAddress,
           verificationTimedOut ? 'Timed out' : 'Not verified',
           hasStrongIdentity
-              ? 'No rediscovered device matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer after up to three discovery attempts.'
+              ? 'No rediscovered device matched the selected camera by MAC address or serial number plus manufacturer after up to three discovery attempts.'
               : 'The IP did not reappear after up to three discovery attempts; no strong identity evidence was available.');
       _msg('The camera could not be verified after setup. Initialization remains unverified.');
       return;
@@ -645,7 +645,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
     await discovery.refreshDeviceInfo(matched);
     final refreshed = discovery.devices.firstWhere(
-      (candidate) => DeviceIdentityMatcher.matches(target, candidate),
+      (candidate) => hasStrongIdentity
+          ? DeviceIdentityMatcher.matchesStrongIdentity(target, candidate)
+          : candidate.ipAddress == target.ipAddress && candidate.interfaceName == target.interfaceName,
       orElse: () => matched!,
     );
     final readback = InitializationReadback.compare(target, refreshed);
