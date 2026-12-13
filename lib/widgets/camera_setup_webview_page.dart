@@ -29,6 +29,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   bool _canGoForward = false;
   Uri? _currentUri;
   bool _allowHttpFallback = false;
+  bool _cameraSessionCleared = false;
 
   @override
   void initState() {
@@ -211,6 +212,8 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   }
 
   Future<void> _clearCameraWebSession() async {
+    if (_cameraSessionCleared) return;
+    _cameraSessionCleared = true;
     // Remove camera-origin browser state after setup so login cookies or
     // browser-stored tokens are not retained for the next setup session.
     try {
@@ -220,8 +223,12 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
     } catch (_) {
       // Some legacy pages may not expose a scriptable storage context.
     }
-    await WebViewCookieManager().clearCookies();
-    await _controller.clearCache();
+    try {
+      await WebViewCookieManager().clearCookies();
+      await _controller.clearCache();
+    } catch (_) {
+      // Closing the setup surface must remain possible on older WebViews.
+    }
   }
 
   Future<void> _finishSetup(bool completed) async {
