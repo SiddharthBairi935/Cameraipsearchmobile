@@ -269,8 +269,9 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   Future<void> _clearCameraWebSession() async {
     if (_cameraSessionCleared) return;
     _cameraSessionCleared = true;
-    // Remove camera-origin browser state after setup so login cookies or
-    // browser-stored tokens are not retained for the next setup session.
+    // Remove origin-local storage and this WebView's cache after setup. The
+    // WebView plugin exposes only a global cookie clear, so avoid deleting
+    // cookies belonging to any other in-app WebView.
     try {
       await _controller.runJavaScript(
         'try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}',
@@ -279,7 +280,9 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
       // Some legacy pages may not expose a scriptable storage context.
     }
     try {
-      await WebViewCookieManager().clearCookies();
+      // The app uses a dedicated camera WebView surface. Clear its cache,
+      // but do not call WebViewCookieManager.clearCookies(): that API clears
+      // cookies globally for every WebView in the app, not just this camera.
       await _controller.clearCache();
     } catch (_) {
       // Closing the setup surface must remain possible on older WebViews.
