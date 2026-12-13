@@ -10,7 +10,7 @@ Reviewed the Flutter application entry point and dashboard, device discovery and
 - Serialized inventory read/merge/write and operation-history writes to prevent overlapping read-modify-write operations from losing updates.
 - Replaced seven crowded bottom-navigation destinations with five primary destinations; Saved devices, History and Settings are grouped under More.
 - Corrected capability labels so factory reset is visibly unavailable, and first-time vendor activation/firmware flashing are not presented as implemented.
-- Avoided globally clearing cookies when closing the camera WebView. The WebView plugin's cookie clear API is global to app WebViews, so this screen now clears its own origin storage and cache without deleting unrelated app cookies.
+- Retained camera-session cleanup on exit: local/session storage, the app WebView cookie store and cache are cleared. The cookie API is global to app WebViews; this is currently safe because the camera setup page is the app's only WebView.
 - Corrected TLS-probe comments and current parity/security documentation to describe the actual one-time self-signed camera certificate confirmation behavior.
 - Corrected documentation to describe the actual app-private JSON persistence rather than claiming SQLite.
 - Corrected bootstrap-script comments: the WebView navigation delegate restricts top-level navigation, not every subresource request.
