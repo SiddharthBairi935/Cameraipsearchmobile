@@ -375,6 +375,21 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           ),
         ]),
       ),
+      if ((_currentUri ?? widget.uri).scheme == 'http')
+        Material(
+          color: const Color(0xFF4A351D),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(children: [
+              Icon(Icons.warning_amber_rounded, color: Color(0xFFFFD08A), size: 18),
+              SizedBox(width: 8),
+              Expanded(child: Text(
+                'Unencrypted HTTP connection. Use only on a trusted local network; credentials and camera settings are not encrypted in transit.',
+                style: TextStyle(fontSize: 11, color: Color(0xFFFFE0B2)),
+              )),
+            ]),
+          ),
+        ),
       if (_failure != null)
         Material(
           color: Theme.of(context).colorScheme.errorContainer,
@@ -395,7 +410,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           child: Row(children: [
             const Expanded(
               child: Text(
-                'Only this camera host can be opened. Credentials are requested only when the camera challenges for HTTP authentication. A loaded page does not prove activation.',
+                'Top-level navigation is restricted to this camera host. The camera page may still load embedded resources from other hosts. HTTP is unencrypted; a loaded page does not prove activation.',
                 style: TextStyle(fontSize: 11),
               ),
             ),
