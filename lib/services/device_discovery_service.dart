@@ -23,7 +23,20 @@ class DeviceDiscoveryService extends ChangeNotifier {
   bool _cancelSubnet = false;
   bool _isSubnetScanning = false;
   bool _isSubnetPlanning = false;
+  String _subnetPhase = 'Idle';
+  DateTime? _subnetStartedAt;
+  Duration _subnetElapsed = Duration.zero;
   bool get isSubnetScanning => _isSubnetScanning || _isSubnetPlanning;
+  String get subnetPhase => _subnetPhase;
+  Duration get subnetElapsed => _isSubnetScanning && _subnetStartedAt != null
+      ? DateTime.now().difference(_subnetStartedAt!)
+      : _subnetElapsed;
+  String get subnetElapsedLabel {
+    final elapsed = subnetElapsed;
+    final minutes = elapsed.inMinutes.toString().padLeft(2, '0');
+    final seconds = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
   bool _cancelReachability = false;
   int _discoveryGeneration = 0;
   int _liveSessionGeneration = 0;
@@ -774,15 +787,25 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
       hosts.add(host);
     }
-    const ports = [22, 23, 53, 80, 81, 135, 139, 443, 445, 515, 554, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8000, 8001, 8080, 8081, 8443, 8554, 8899, 9000, 9100, 25001, 34567, 37777];
+    const fastPorts = [80, 443, 554, 8000, 8080, 8554, 8899, 34567, 37777, 25001];
+    const deepPorts = [22, 23, 53, 81, 135, 139, 445, 515, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8001, 8081, 8443, 9000, 9100];
     var completed = 0;
-    var candidates = 0;
-    _setStatus(scanAll ? 'Scanning all $hostCount usable local IPv4 hosts…' : 'Scanning a bounded ${hosts.length}-host window on a larger subnet…');
-    final tasks = <Future<void>>[];
-    // Bound host fan-out; each host probes its service ports concurrently.
-    // This caps the maximum number of in-flight sockets on mobile networks.
-    final semaphore = _AsyncSemaphore(16);
-    try {
+    final candidateAddresses = <String>{};
+    final stopwatch = Stopwatch()..start();
+    _subnetStartedAt = DateTime.now();
+    _subnetElapsed = Duration.zero;
+    _subnetPhase = 'Fast discovery';
+    _setStatus(scanAll
+        ? 'Fast discovery: checking $hostCount usable local IPv4 hosts…'
+        : 'Fast discovery: checking a bounded ${hosts.length}-host window…');
+
+    Future<void> runPhase(List<int> ports, String phase) async {
+      if (_cancelSubnet || _disposed) return;
+      _subnetPhase = phase;
+      _setStatus('$phase · 0/${hosts.length} hosts · 0 candidates · elapsed $subnetElapsedLabel');
+      var phaseCompleted = 0;
+      final tasks = <Future<void>>[];
+      final semaphore = _AsyncSemaphore(16);
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
           (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
@@ -799,7 +822,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
                     timeout: const Duration(milliseconds: 350),
                   );
             if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
-              candidates++;
+              candidateAddresses.add(address.address);
               _merge(CameraDevice(
                 id: address.address,
                 ipAddress: address.address,
@@ -814,20 +837,43 @@ class DeviceDiscoveryService extends ChangeNotifier {
               ));
             }
           } finally {
+            phaseCompleted++;
             completed++;
-            onProgress?.call(completed, hosts.length, candidates);
+            onProgress?.call(completed, hosts.length * 2, candidateAddresses.length);
+            if (!_disposed) {
+              _setStatus(
+                '$phase · $phaseCompleted/${hosts.length} hosts · '
+                '${candidateAddresses.length} candidates · elapsed $subnetElapsedLabel',
+              );
+            }
             semaphore.release();
           }
         }());
       }
       await Future.wait(tasks);
+    }
+
+    try {
+      await runPhase(fastPorts, 'Fast discovery');
+      if (!_cancelSubnet && !_disposed) {
+        _subnetPhase = 'Deep scan';
+        _setStatus(
+          'Fast discovery complete · ${candidateAddresses.length} candidates · '
+          'starting deep scan · elapsed $subnetElapsedLabel',
+        );
+        await runPhase(deepPorts, 'Deep scan');
+      }
     } finally {
       _isSubnetScanning = false;
+      stopwatch.stop();
+      _subnetElapsed = stopwatch.elapsed;
+      _subnetStartedAt = null;
     }
     final cancelled = _cancelSubnet;
+    _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
-        ? 'Subnet scan cancelled after $completed host(s); $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. $candidates unverified candidate(s) found from $completed host(s); $duplicateHostsSkipped overlapping host(s) were skipped.';
+        ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${candidateAddresses.length} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
+        : 'Subnet scan complete. ${candidateAddresses.length} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in ${subnetElapsedLabel}.';
     _setStatus(_lastSubnetScanSummary!);
     onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
   }
