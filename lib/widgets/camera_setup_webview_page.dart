@@ -165,12 +165,19 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   }
 
   Future<void> _submitAddress() async {
-    var candidate = Uri.tryParse(_addressController.text.trim());
+    final rawAddress = _addressController.text.trim();
+    var candidate = Uri.tryParse(rawAddress);
     if (candidate != null && candidate.scheme.isEmpty) {
-      candidate = candidate.replace(scheme: _currentUri?.scheme ?? widget.uri.scheme);
+      candidate = Uri.tryParse('${_currentUri?.scheme ?? widget.uri.scheme}://$rawAddress');
+    }
+    // Typing an HTTP URL is an explicit user choice to use the camera's
+    // unencrypted fallback after HTTPS failed.
+    if (candidate?.scheme == 'http' && widget.uri.scheme == 'https') {
+      _allowHttpFallback = true;
     }
     if (candidate == null ||
-        !CameraSetupNavigationPolicy.allows(candidate, widget.uri)) {
+        !CameraSetupNavigationPolicy.allows(
+          candidate, widget.uri, allowHttpFallback: _allowHttpFallback)) {
       setState(() => _failure =
           'Enter an HTTP or HTTPS address for this camera only. Other hosts are blocked.');
       _addressController.text = _currentUri?.toString() ?? widget.uri.toString();
