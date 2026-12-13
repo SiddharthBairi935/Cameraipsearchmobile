@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,15 +11,35 @@ import 'sensitive_data_redactor.dart';
 /// Private, local-only persistence for saved device inventory and operation history.
 /// Live discovery results remain owned by the discovery service and are never
 /// restored as if they were currently reachable.
+typedef LocalDataDirectoryProvider = Future<Directory> Function();
+
 class LocalDataStore {
-  const LocalDataStore();
+  const LocalDataStore({this.directoryProvider});
+
+  final LocalDataDirectoryProvider? directoryProvider;
+  Future<void> _writeQueue = Future<void>.value();
+
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final completer = Completer<T>();
+    _writeQueue = _writeQueue.then((_) async {
+      try {
+        completer.complete(await operation());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   static const _schemaVersion = 1;
   static const _historyLimit = 250;
 
   Future<Directory> _directory() async {
-    final root = await getApplicationSupportDirectory();
-    final directory = Directory('${root.path}/oxita-camera-ip-search');
+    final provider = directoryProvider;
+    final root = provider == null ? await getApplicationSupportDirectory() : await provider();
+    final directory = provider == null
+        ? Directory('${root.path}/oxita-camera-ip-search')
+        : root;
     if (!await directory.exists()) await directory.create(recursive: true);
     return directory;
   }
@@ -85,11 +106,13 @@ class LocalDataStore {
     }).whereType<CameraDevice>().toList(growable: false);
   }
 
-  Future<List<CameraDevice>> mergeInventory(Iterable<CameraDevice> observed) async {
+  Future<List<CameraDevice>> mergeInventory(Iterable<CameraDevice> observed) {
+    final snapshot = List<CameraDevice>.of(observed);
+    return _serialize(() async {
     final merged = <String, CameraDevice>{
       for (final device in await loadInventory()) _identity(device): device,
     };
-    for (final device in observed) {
+    for (final device in snapshot) {
       if (device.ipAddress.trim().isEmpty) continue;
       merged[_identity(device)] = device.copyWith(
         networkInterfaceToken: '',
@@ -105,6 +128,7 @@ class LocalDataStore {
       'devices': devices.map((device) => device.toJson()).toList(),
     });
     return devices;
+    });
   }
 
   Future<List<OperationHistoryEntry>> loadHistory() async {
@@ -121,11 +145,13 @@ class LocalDataStore {
     }).whereType<OperationHistoryEntry>().take(_historyLimit).toList();
   }
 
-  Future<void> saveHistory(List<OperationHistoryEntry> entries) async {
+  Future<void> saveHistory(List<OperationHistoryEntry> entries) {
+    final snapshot = List<OperationHistoryEntry>.of(entries);
+    return _serialize(() async {
     await _write('history.json', {
       'schemaVersion': _schemaVersion,
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
-      'entries': entries.take(_historyLimit).map((entry) => {
+      'entries': snapshot.take(_historyLimit).map((entry) => {
         'id': entry.id,
         'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
         'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
@@ -133,6 +159,7 @@ class LocalDataStore {
         'outcome': SensitiveDataRedactor.redact(entry.outcome, maxLength: 2000),
         'details': SensitiveDataRedactor.redact(entry.details, maxLength: 2000),
       }).toList(),
+    });
     });
   }
 }
