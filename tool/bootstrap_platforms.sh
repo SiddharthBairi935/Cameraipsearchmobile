@@ -317,6 +317,29 @@ if plist.exists():
         content = content.replace("</dict>", entry + "</dict>", 1)
     plist.write_text(content)
 
+# Request the iOS multicast entitlement used by ONVIF WS-Discovery and SSDP.
+# Apple must approve this capability and the provisioning profile must include it.
+entitlements = Path("ios/Runner/Runner.entitlements")
+if entitlements.parent.exists():
+    entitlements.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.developer.networking.multicast</key>
+    <true/>
+</dict>
+</plist>
+""")
+    project = Path("ios/Runner.xcodeproj/project.pbxproj")
+    if project.exists():
+        project_content = project.read_text()
+        bundle_id = "PRODUCT_BUNDLE_IDENTIFIER = com.oxita.cameraIpSearchMobile;"
+        if "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" not in project_content:
+            project_content = project_content.replace(
+                bundle_id,
+                bundle_id + "\\n\\t\\t\\t\\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;"
+            )
+        project.write_text(project_content)
 app_delegate = Path("ios/Runner/AppDelegate.swift")
 if app_delegate.exists():
     content = app_delegate.read_text()
