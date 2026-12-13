@@ -151,10 +151,20 @@ class LocalDataStore {
   Future<void> saveHistory(List<OperationHistoryEntry> entries) {
     final snapshot = List<OperationHistoryEntry>.of(entries);
     return _serialize(() async {
+      // Merge with the on-disk history so a write racing startup restoration
+      // cannot replace older records with a partial in-memory snapshot.
+      final mergedById = <int, OperationHistoryEntry>{
+        for (final entry in await loadHistory()) entry.id: entry,
+      };
+      for (final entry in snapshot) {
+        mergedById[entry.id] = entry;
+      }
+      final merged = mergedById.values.toList()
+        ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
       await _write('history.json', {
         'schemaVersion': _schemaVersion,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
-        'entries': snapshot.take(_historyLimit).map((entry) => {
+        'entries': merged.take(_historyLimit).map((entry) => {
           'id': entry.id,
           'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
           'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
@@ -164,5 +174,4 @@ class LocalDataStore {
         }).toList(),
       });
     });
-  }
-}
+  }}
