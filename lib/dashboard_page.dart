@@ -460,7 +460,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> _record(String operation, String target, String outcome, String details) async {
     final entry = OperationHistoryEntry(
-      id: historyEntries.isEmpty ? 1 : historyEntries.first.id + 1,
+      id: DateTime.now().microsecondsSinceEpoch,
       occurredAt: DateTime.now().toUtc(),
       operation: operation,
       target: target,
@@ -473,7 +473,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         if (historyEntries.length > 250) historyEntries.removeLast();
       });
     }
-    await localDataStore.saveHistory(historyEntries);
+    try {
+      await localDataStore.saveHistory(historyEntries);
+    } catch (error) {
+      if (mounted) setState(() => localStoreWarning = 'Operation history could not be saved. The previous local file was preserved.');
+      await diagnostics.log('warning', 'Local operation history save failed: $error');
+    }
     await diagnostics.log(outcome.toLowerCase() == 'failed' ? 'error' : 'info',
         '$operation | $target | $outcome | $details');
   }
