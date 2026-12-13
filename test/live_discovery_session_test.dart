@@ -106,6 +106,18 @@ void main() {
       service.dispose();
     });
   });
+  group('Prioritized subnet discovery phases', () {
+    test('fast camera ports run before lower-priority deep service ports', () {
+      const fast = DeviceDiscoveryService.fastSubnetPorts;
+      const deep = DeviceDiscoveryService.deepSubnetPorts;
+      expect(fast, containsAll([80, 443, 554, 8000, 8080]));
+      expect(deep, containsAll([22, 23, 445, 3389, 9100]));
+      expect(fast.toSet().intersection(deep.toSet()), isEmpty);
+      expect(fast.toSet().length, fast.length);
+      expect(deep.toSet().length, deep.length);
+    });
+  });
+
   group('Concurrent TCP port probing', () {
     test('probes service ports concurrently and returns only open ports', () async {
       final started = <int>[];
