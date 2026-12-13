@@ -81,6 +81,11 @@ class LocalDataStore {
   }
 
   Future<List<CameraDevice>> loadInventory() async {
+    await _writeQueue;
+    return _loadInventoryFromDisk();
+  }
+
+  Future<List<CameraDevice>> _loadInventoryFromDisk() async {
     final root = await _read('inventory.json');
     if (root == null) return [];
     if (root['schemaVersion'] != _schemaVersion) {
@@ -110,7 +115,7 @@ class LocalDataStore {
     final snapshot = List<CameraDevice>.of(observed);
     return _serialize(() async {
       final merged = <String, CameraDevice>{
-        for (final device in await loadInventory()) _identity(device): device,
+        for (final device in await _loadInventoryFromDisk()) _identity(device): device,
       };
       for (final device in snapshot) {
         if (device.ipAddress.trim().isEmpty) continue;
@@ -132,6 +137,11 @@ class LocalDataStore {
   }
 
   Future<List<OperationHistoryEntry>> loadHistory() async {
+    await _writeQueue;
+    return _loadHistoryFromDisk();
+  }
+
+  Future<List<OperationHistoryEntry>> _loadHistoryFromDisk() async {
     final root = await _read('history.json');
     if (root == null) return [];
     if (root['schemaVersion'] != _schemaVersion) {
@@ -154,7 +164,7 @@ class LocalDataStore {
       // Merge with the on-disk history so a write racing startup restoration
       // cannot replace older records with a partial in-memory snapshot.
       final mergedById = <int, OperationHistoryEntry>{
-        for (final entry in await loadHistory()) entry.id: entry,
+        for (final entry in await _loadHistoryFromDisk()) entry.id: entry,
       };
       for (final entry in snapshot) {
         mergedById[entry.id] = entry;
