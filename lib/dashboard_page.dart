@@ -276,44 +276,44 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   Future<void> _load() async {
+    List<NetworkInterface> found = [];
     try {
-      final found = await NetworkInterface.list(
+      found = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
         includeLinkLocal: true,
       );
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        interfaces = found;
-        interfaceName = found.isEmpty ? null : '';
-        loading = false;
-      });
-      await _loadNativeInterfaceDetails(interfaceName);
-      final restoreWarnings = <String>[];
-      try {
-        final restoredInventory = await localDataStore.loadInventory();
-        if (mounted) setState(() => savedInventory = restoredInventory);
-      } catch (error) {
-        restoreWarnings.add('saved inventory');
-        await diagnostics.log('warning', 'Local inventory could not be restored: $error');
-      }
-      try {
-        final restoredHistory = await localDataStore.loadHistory();
-        if (mounted) setState(() => historyEntries = restoredHistory);
-      } catch (error) {
-        restoreWarnings.add('operation history');
-        await diagnostics.log('warning', 'Local operation history could not be restored: $error');
-      }
-      if (mounted) {
-        setState(() => localStoreWarning = restoreWarnings.isEmpty
-            ? null
-            : 'Could not load ${restoreWarnings.join(' and ')}. Original local files were preserved.');
-      }
     } catch (error) {
-      if (mounted) setState(() => loading = false);
-      _msg('Could not load network interfaces: $error');
+      await diagnostics.log('warning', 'Network interface enumeration failed: $error');
+      if (mounted) _msg('Could not enumerate network interfaces. Saved local data will still be loaded.');
+    }
+    if (!mounted) return;
+    setState(() {
+      interfaces = found;
+      interfaceName = '';
+      loading = false;
+    });
+    await _loadNativeInterfaceDetails(interfaceName);
+
+    final restoreWarnings = <String>[];
+    try {
+      final restoredInventory = await localDataStore.loadInventory();
+      if (mounted) setState(() => savedInventory = restoredInventory);
+    } catch (error) {
+      restoreWarnings.add('saved inventory');
+      await diagnostics.log('warning', 'Local inventory could not be restored: $error');
+    }
+    try {
+      final restoredHistory = await localDataStore.loadHistory();
+      if (mounted) setState(() => historyEntries = restoredHistory);
+    } catch (error) {
+      restoreWarnings.add('operation history');
+      await diagnostics.log('warning', 'Local operation history could not be restored: $error');
+    }
+    if (mounted) {
+      setState(() => localStoreWarning = restoreWarnings.isEmpty
+          ? null
+          : 'Could not load ${restoreWarnings.join(' and ')}. Original local files were preserved.');
     }
   }
 
