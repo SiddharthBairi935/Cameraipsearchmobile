@@ -469,8 +469,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   Future<void> _refreshHistory() async {
-    final restored = await localDataStore.loadHistory();
-    if (mounted) setState(() => historyEntries = restored);
+    try {
+      final restored = await localDataStore.loadHistory();
+      if (mounted) setState(() => historyEntries = restored);
+    } catch (error) {
+      if (mounted) _msg('Could not read saved operation history: $error');
+    }
   }
 
   Future<void> _initializeCamera(CameraDevice device) async {
@@ -2061,8 +2065,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Widget _savedInventoryPage() => RefreshIndicator(
     onRefresh: () async {
-      final restored = await localDataStore.loadInventory();
-      if (mounted) setState(() => savedInventory = restored);
+      try {
+        final restored = await localDataStore.loadInventory();
+        if (mounted) setState(() => savedInventory = restored);
+      } catch (error) {
+        if (mounted) _msg('Could not read saved inventory: $error');
+      }
     },
     child: ListView(
       padding: const EdgeInsets.all(18),
