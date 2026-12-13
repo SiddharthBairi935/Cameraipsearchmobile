@@ -167,7 +167,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   Future<void> _submitAddress() async {
     final rawAddress = _addressController.text.trim();
     var candidate = Uri.tryParse(rawAddress);
-    if (candidate != null && candidate.scheme.isEmpty) {
+    if (!rawAddress.contains('://')) {
       candidate = Uri.tryParse('${_currentUri?.scheme ?? widget.uri.scheme}://$rawAddress');
     }
     // Typing an HTTP URL is an explicit user choice to use the camera's
