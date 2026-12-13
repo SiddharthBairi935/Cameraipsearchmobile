@@ -267,8 +267,10 @@ if manifest.exists():
     content = re.sub(r'android:label="[^"]+"', 'android:label="Oxita Camera IP Search"', content, count=1)
     # Many IP cameras expose their first-time setup UI over plain HTTP.
     # Android 9+ blocks cleartext WebView loads unless explicitly allowed.
-    # The in-app WebView enforces an exact selected-camera host allowlist,
-    # blocks external navigation/resources, and never stores credentials.
+    # The in-app WebView restricts top-level navigation to the selected camera
+    # host and prompts before accepting that camera's self-signed TLS cert.
+    # The plugin does not expose a cross-platform subresource request allowlist.
+    # This cleartext setting is app-wide, not restricted to camera IPs.
     if "android:usesCleartextTraffic" not in content:
         content = content.replace(
             "<application",
