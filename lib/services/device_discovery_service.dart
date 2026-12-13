@@ -843,7 +843,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
             if (!_disposed) {
               _setStatus(
                 '$phase · $phaseCompleted/${hosts.length} hosts · '
-                '${candidateAddresses.length} candidates · elapsed $subnetElapsedLabel',
+                '$candidateAddresses.length candidates · elapsed $subnetElapsedLabel',
               );
             }
             semaphore.release();
@@ -873,7 +873,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
         ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${candidateAddresses.length} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. ${candidateAddresses.length} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in ${subnetElapsedLabel}.';
+        : 'Subnet scan complete. ${candidateAddresses.length} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
     _setStatus(_lastSubnetScanSummary!);
     onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${candidateAddresses.length} unverified candidate(s) found in ${subnetElapsedLabel}.');
   }
