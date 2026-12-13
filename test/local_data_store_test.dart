@@ -36,7 +36,7 @@ void main() {
     });
 
     test('ignores malformed inventory without partially importing it', () async {
-      await File(directory.path + '/inventory.json').writeAsString('{"schemaVersion":1,"devices":[{"id":');
+      await File('${directory.path}/inventory.json').writeAsString('{"schemaVersion":1,"devices":[{"id":');
       expect(await store.loadInventory(), isEmpty);
     });
   });
