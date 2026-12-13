@@ -1,6 +1,8 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../services/camera_setup_navigation_policy.dart';
 
@@ -78,6 +80,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           }
         },
         onHttpAuthRequest: _handleHttpAuthRequest,
+        onSslAuthError: _handleSslAuthError,
         onNavigationRequest: (request) {
           final candidate = Uri.tryParse(request.url);
           if (candidate != null &&
@@ -163,6 +166,57 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
     }
     username.dispose();
     password.dispose();
+  }
+
+  Future<void> _handleSslAuthError(SslAuthError error) async {
+    // The platform implementations expose the challenged host differently.
+    // Never allow an untrusted certificate for an external resource.
+    final platformError = error.platform;
+    String? challengedHost;
+    if (platformError is AndroidSslAuthError) {
+      challengedHost = Uri.tryParse(platformError.url)?.host;
+    } else if (platformError is WebKitSslAuthError) {
+      challengedHost = platformError.host;
+    }
+
+    if (challengedHost == null ||
+        challengedHost.toLowerCase() != widget.uri.host.toLowerCase()) {
+      await error.cancel();
+      if (mounted) {
+        setState(() => _failure =
+            'An untrusted certificate from a host other than the selected camera was blocked.');
+      }
+      return;
+    }
+
+    final proceed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Camera HTTPS certificate warning'),
+        content: Text(
+          'The camera at $challengedHost presented a certificate that the device cannot verify. '
+          '${platformError.description}\\n\\n'
+          'Continue only if this is the camera you intentionally connected to a trusted local network. '
+          'This exception applies to this request only and is not saved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Continue once'),
+          ),
+        ],
+      ),
+    );
+    if (proceed == true) {
+      await error.proceed();
+    } else {
+      await error.cancel();
+    }
   }
 
   Future<void> _submitAddress() async {
