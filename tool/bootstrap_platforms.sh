@@ -337,7 +337,7 @@ if entitlements.parent.exists():
         if "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" not in project_content:
             project_content = project_content.replace(
                 bundle_id,
-                bundle_id + "\\n\\t\\t\\t\\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;"
+                bundle_id + "\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;"
             )
         project.write_text(project_content)
 app_delegate = Path("ios/Runner/AppDelegate.swift")
