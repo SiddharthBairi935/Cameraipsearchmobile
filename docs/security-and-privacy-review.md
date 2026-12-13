@@ -23,7 +23,7 @@
 - Basic/Digest credentials are session-only by default. Persistent storage requires explicit user opt-in and uses Android Keystore / iOS Keychain via `flutter_secure_storage`.
 - Operation history and diagnostics redact common credential/authorization fields, URL user-info and namespaced XML credential elements.
 - Support export excludes the local JSON inventory and ONVIF interface tokens; the user previews and confirms sharing.
-- JSON stores are schema-versioned; malformed JSON is ignored rather than partially imported. Inventory and history writes are serialized to avoid concurrent read-modify-write loss.
+- JSON stores are schema-versioned; malformed or unsupported inventory/history files raise a read error and are not overwritten by the next inventory merge. Inventory and history writes are serialized to avoid concurrent read-modify-write loss.
 
 ## Sensitive data in support bundles
 
