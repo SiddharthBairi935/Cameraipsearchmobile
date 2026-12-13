@@ -280,9 +280,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
       // Some legacy pages may not expose a scriptable storage context.
     }
     try {
-      // The app uses a dedicated camera WebView surface. Clear its cache,
-      // but do not call WebViewCookieManager.clearCookies(): that API clears
-      // cookies globally for every WebView in the app, not just this camera.
+      await WebViewCookieManager().clearCookies();
       await _controller.clearCache();
     } catch (_) {
       // Closing the setup surface must remain possible on older WebViews.
