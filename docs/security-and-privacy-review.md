@@ -8,7 +8,7 @@
 |---|---|---|
 | Camera IP/hostname, MAC, manufacturer, model, firmware, serial and ONVIF metadata | Discovery, inventory and UI | App-private JSON file (inventory.json) |
 | ONVIF interface token | Guarded static IPv4 workflow | Local device metadata; excluded from support bundle |
-| Camera username/password | HTTP Basic/Digest ONVIF challenge | In-memory session cache only |
+| Camera username/password | HTTP Basic/Digest ONVIF challenge | In-memory by default; explicit opt-in Android Keystore / iOS Keychain for saved accounts |
 | Operation history | Local audit trail | App-private JSON file (history.json), maximum 250 records |
 | Application diagnostics | Troubleshooting | App-support directory, rotating logs |
 | Support bundle | User-initiated support sharing | Temporary file after preview and confirmation |
