@@ -210,6 +210,25 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
     await _controller.loadRequest(next);
   }
 
+  Future<void> _clearCameraWebSession() async {
+    // Remove camera-origin browser state after setup so login cookies or
+    // browser-stored tokens are not retained for the next setup session.
+    try {
+      await _controller.runJavaScript(
+        'try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}',
+      );
+    } catch (_) {
+      // Some legacy pages may not expose a scriptable storage context.
+    }
+    await WebViewCookieManager().clearCookies();
+    await _controller.clearCache();
+  }
+
+  Future<void> _finishSetup(bool completed) async {
+    await _clearCameraWebSession();
+    if (mounted) Navigator.of(context).pop(completed);
+  }
+
   @override
   void dispose() {
     _addressController.dispose();
@@ -217,7 +236,12 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => WillPopScope(
+    onWillPop: () async {
+      await _clearCameraWebSession();
+      return true;
+    },
+    child: Scaffold(
     appBar: AppBar(
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: [
@@ -306,12 +330,13 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
             ),
             const SizedBox(width: 12),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
+              onPressed: () => _finishSetup(true),
               child: const Text('Done — verify'),
             ),
           ]),
         ),
       ),
     ]),
+    ),
   );
 }
