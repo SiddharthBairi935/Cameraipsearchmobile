@@ -28,6 +28,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   bool _canGoBack = false;
   bool _canGoForward = false;
   Uri? _currentUri;
+  bool _allowHttpFallback = false;
 
   @override
   void initState() {
@@ -63,7 +64,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           if (url == null || !mounted) return;
           final parsed = Uri.tryParse(url);
           if (parsed != null &&
-              CameraSetupNavigationPolicy.allows(parsed, widget.uri)) {
+              CameraSetupNavigationPolicy.allows(parsed, widget.uri, allowHttpFallback: _allowHttpFallback)) {
             setState(() {
               _currentUri = parsed;
               _addressController.text = url;
@@ -79,7 +80,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
         onNavigationRequest: (request) {
           final candidate = Uri.tryParse(request.url);
           if (candidate != null &&
-              CameraSetupNavigationPolicy.allows(candidate, widget.uri)) {
+              CameraSetupNavigationPolicy.allows(candidate, widget.uri, allowHttpFallback: _allowHttpFallback)) {
             return NavigationDecision.navigate;
           }
           if (mounted) {
@@ -175,6 +176,9 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
       _addressController.text = _currentUri?.toString() ?? widget.uri.toString();
       return;
     }
+    if (candidate.scheme == 'http' && widget.uri.scheme == 'https') {
+      _allowHttpFallback = true;
+    }
     await _controller.loadRequest(candidate);
   }
 
@@ -193,6 +197,9 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
       scheme: nextScheme,
       port: nextPort == (nextScheme == 'https' ? 443 : 80) ? null : nextPort,
     );
+    if (nextScheme == 'http' && widget.uri.scheme == 'https') {
+      _allowHttpFallback = true;
+    }
     await _controller.loadRequest(next);
   }
 
