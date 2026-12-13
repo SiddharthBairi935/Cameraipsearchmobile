@@ -63,5 +63,14 @@ void main() {
       await expectLater(store.saveHistory([entry]), throwsFormatException);
       expect(await file.readAsString(), corrupt);
     });
+
+    test('merges the same camera when MAC formatting differs', () async {
+      const first = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', macAddress: '00:11:22:33:44:55', manufacturer: 'CP PLUS');
+      const refreshed = CameraDevice(id: 'camera-b', ipAddress: '192.168.1.99', macAddress: '0011.2233.4455', manufacturer: 'CP PLUS');
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([refreshed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.ipAddress, '192.168.1.99');
+    });
   });
 }
