@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:camera_ip_search_mobile/models/camera_device.dart';
+import 'package:camera_ip_search_mobile/models/operation_history_entry.dart';
 import 'package:camera_ip_search_mobile/services/local_data_store.dart';
 
 void main() {
