@@ -10,6 +10,9 @@ Reviewed the Flutter application entry point and dashboard, device discovery and
 - Serialized inventory read/merge/write and operation-history writes to prevent overlapping read-modify-write operations from losing updates.
 - Replaced seven crowded bottom-navigation destinations with five primary destinations; Saved devices, History and Settings are grouped under More.
 - Corrected capability labels so factory reset is visibly unavailable, and first-time vendor activation/firmware flashing are not presented as implemented.
+- Added dynamic manufacturer filtering, a dedicated Not reachable filter, a useful scan-in-progress/empty state, and a clear-filters action; removed a refresh icon that previously only rebuilt the widget.
+- Tightened post-setup verification so a known MAC must be rediscovered as the same MAC; an ONVIF endpoint is used only to locate a candidate for refresh, not as a substitute for stable physical identity.
+- Redacted RTSP query strings from media-player error messages to prevent camera-specific query credentials from appearing in the UI.
 - Retained camera-session cleanup on exit: local/session storage, the app WebView cookie store and cache are cleared. The cookie API is global to app WebViews; this is currently safe because the camera setup page is the app's only WebView.
 - Corrected TLS-probe comments and current parity/security documentation to describe the actual one-time self-signed camera certificate confirmation behavior.
 - Corrected documentation to describe the actual app-private JSON persistence rather than claiming SQLite.
