@@ -139,7 +139,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   late final OnvifDeviceService onvifService;
   late final InitializationEngine initializationEngine;
   final diagnostics = DiagnosticsService();
-  static const localDataStore = LocalDataStore();
+  static final localDataStore = LocalDataStore();
   List<CameraDevice> savedInventory = [];
   final credentialVault = CredentialVault();
   final batchRunner = BatchOperationRunner();
