@@ -65,7 +65,8 @@ class LocalDataStore {
     final file = await _file(name);
     final temporary = File('${file.path}.tmp');
     await temporary.writeAsString(jsonEncode(value), flush: true);
-    if (await file.exists()) await file.delete();
+    // On mobile POSIX filesystems rename replaces the previous file atomically.
+    // If the rename fails, retain the old inventory rather than deleting it first.
     await temporary.rename(file.path);
   }
 
