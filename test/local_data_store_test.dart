@@ -72,5 +72,13 @@ void main() {
       expect(merged, hasLength(1));
       expect(merged.single.ipAddress, '192.168.1.99');
     });
+
+    test('reads wait for pending writes to finish', () async {
+      final entry = OperationHistoryEntry(id: 201, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'read-after-write');
+      final write = store.saveHistory([entry]);
+      final read = store.loadHistory();
+      await write;
+      expect((await read).single.id, 201);
+    });
   });
 }
