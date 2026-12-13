@@ -154,6 +154,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   String? interfaceName, focusedDeviceKey;
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
+  Timer? _inventoryPersistDebounce;
 
   @override
   void initState() {
@@ -307,8 +308,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
   }
 
-  // Device observations are session-only. The discovery service owns the
-  // in-memory live set; this listener never writes a snapshot to disk.
+  // Live observations remain session-scoped; saved inventory is persisted
+  // separately after a short quiet period to avoid one disk write per probe.
   void _changed() {
     if (!mounted) {
         return;
@@ -319,7 +320,10 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       focusedDeviceKey = null;
     }
     setState(() {});
-    unawaited(_persistSavedInventory());
+    _inventoryPersistDebounce?.cancel();
+    _inventoryPersistDebounce = Timer(const Duration(milliseconds: 450), () {
+      unawaited(_persistSavedInventory());
+    });
   }
 
   Future<void> _persistSavedInventory() async {
@@ -342,7 +346,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); search.dispose(); super.dispose(); }
+  void dispose() { _inventoryPersistDebounce?.cancel(); WidgetsBinding.instance.removeObserver(this); discovery.removeListener(_changed); discovery.dispose(); search.dispose(); super.dispose(); }
   NetworkInterface? get activeInterface {
     for (final item in interfaces) {
       if (item.name == interfaceName) return item;
@@ -1850,7 +1854,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _cap('Multi-camera IPv4 assignment','Sequential ONVIF writes with per-camera immediate preflight; Android/iOS currently fail closed when probe cannot prove clear',true),
     _cap('Firmware package candidate validation','Metadata + SHA-256 only · no signature verification or flashing',true),
     _cap('Bulk image settings','Not implemented',false),
-    _cap('Activation / reboot / firmware','Not implemented',false),
+    _cap('First-time vendor activation','Requires a verified model-specific activation workflow; opening the camera web page is not proof of activation',false),
+    _cap('Reboot / DHCP / DNS','ONVIF operations with confirmation and read-back where supported',true),
+    _cap('Firmware flashing','Not implemented · package candidate validation only',false),
     _cap('NVR channels','Not implemented',false),
     _cap('CP Plus / Hikvision / Prama adapters','No verified vendor adapters',false),
   ]);
@@ -1989,7 +1995,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         subtitle: Text('The desktop main branch only validates package metadata and SHA-256 candidates. Vendor signature verification, authorized transport and recovery are not implemented.'),
       )),
       const SizedBox(height: 8),
-      _cap('Factory reset', 'ONVIF Soft/Hard request · camera support and authorization required', true),
+      _cap('Factory reset', 'Disabled pending exact-model and firmware validation', false),
       _cap('Reboot', 'ONVIF SystemReboot request · explicit confirmation; acceptance is not completion', true),
       _cap('DHCP / DNS write configuration', 'ONVIF writes with read-back verification', true),
       const SizedBox(height: 14),
@@ -2151,6 +2157,30 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     ],
   );
 
+  Widget _more() => DefaultTabController(
+    length: 3,
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _heading('More', 'Saved inventory, operation history and app settings'),
+          ),
+        ),
+        const TabBar(
+          isScrollable: true,
+          tabs: [Tab(text: 'Saved devices'), Tab(text: 'History'), Tab(text: 'Settings')],
+        ),
+        Expanded(
+          child: TabBarView(
+            children: [_savedInventoryPage(), _history(), _settings()],
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Row(children:[
@@ -2160,15 +2190,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       const Expanded(child:Text('CAMERA DEVICE MANAGER',maxLines:1,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:9,color:muted,fontWeight:FontWeight.w800,letterSpacing:1))),
     ]),actions:[IconButton(onPressed:()=>unawaited(_help()),icon:const Icon(Icons.help_outline),tooltip:'Help'),IconButton(onPressed:()=>unawaited(_manual()),icon:const Icon(Icons.add_circle_outline),tooltip:'Add device'),IconButton(onPressed:()=>unawaited(_export()),icon:const Icon(Icons.file_download),tooltip:'Export CSV')]),
-    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_history(),_settings(),_savedInventoryPage()])),
+    body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_more()])),
     floatingActionButton:tab<2?FloatingActionButton.extended(onPressed:()=>unawaited(_discover()),backgroundColor:red,foregroundColor:Colors.white,
       icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isLiveSession?'Stop discovery':'Discover devices')):null,
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
-      NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
-      NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
-      NavigationDestination(icon:Icon(Icons.history),label:'History'),
-      NavigationDestination(icon:Icon(Icons.settings_outlined),label:'Settings'),
-      NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Saved'),
+      NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),
+      NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
+      NavigationDestination(icon:Icon(Icons.tune),label:'Tools'),
+      NavigationDestination(icon:Icon(Icons.build_outlined),label:'Maintenance'),
+      NavigationDestination(icon:Icon(Icons.more_horiz),label:'More'),
     ]),
   );
 }
