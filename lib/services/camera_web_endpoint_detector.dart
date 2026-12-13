@@ -21,7 +21,9 @@ class CameraWebEndpoint {
 
 /// Finds a real HTTP(S) service on a discovered camera.
 ///
-/// Uses the platform TLS trust store and never accepts invalid certificates.
+/// Probes without sending credentials. A same-camera self-signed certificate
+/// may be accepted for endpoint detection only; the embedded browser still
+/// requires a separate, explicit one-time user decision before proceeding.
 /// Redirects are followed manually only when they remain on the selected
 /// camera host; cross-host redirects are rejected before opening the browser.
 class CameraWebEndpointDetector {
@@ -91,9 +93,10 @@ class CameraWebEndpointDetector {
     final client = HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 1400)
       ..idleTimeout = const Duration(seconds: 1)
-      // This client performs only unauthenticated endpoint probes. A
-      // self-signed certificate may identify a camera web UI; the actual
-      // WebView request still requires an explicit user confirmation.
+      // This client performs only unauthenticated endpoint probes. Accept a
+      // certificate exception only for the exact selected camera IP so that
+      // legacy self-signed camera pages can be detected. The WebView requires
+      // a separate explicit one-time confirmation before loading that page.
       ..badCertificateCallback = (certificate, host, port) =>
           host.toLowerCase() == initialUri.host.toLowerCase();
     try {
