@@ -5,7 +5,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../services/camera_setup_navigation_policy.dart';
 
 /// In-app setup surface for a camera already identified by the endpoint
-/// detector. Main-frame navigation is restricted to that exact camera host.
+/// detector. Navigation is restricted to the selected camera host.
 class CameraSetupWebViewPage extends StatefulWidget {
   const CameraSetupWebViewPage({
     super.key,
@@ -22,33 +22,65 @@ class CameraSetupWebViewPage extends StatefulWidget {
 
 class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
   late final WebViewController _controller;
+  late final TextEditingController _addressController;
   int _progress = 0;
   String? _failure;
+  bool _canGoBack = false;
+  bool _canGoForward = false;
+  Uri? _currentUri;
+  bool _allowHttpFallback = false;
 
   @override
   void initState() {
     super.initState();
+    _currentUri = widget.uri;
+    _addressController = TextEditingController(text: widget.uri.toString());
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(NavigationDelegate(
         onProgress: (progress) {
           if (mounted) setState(() => _progress = progress);
         },
-        onPageStarted: (_) {
-          if (mounted) setState(() { _progress = 0; _failure = null; });
+        onPageStarted: (url) {
+          if (!mounted) return;
+          setState(() {
+            _progress = 0;
+            _failure = null;
+            _addressController.text = url;
+          });
+          _refreshHistory();
         },
-        onPageFinished: (_) {
-          if (mounted) setState(() => _progress = 100);
+        onPageFinished: (url) {
+          if (!mounted) return;
+          setState(() {
+            _progress = 100;
+            _addressController.text = url;
+            _currentUri = Uri.tryParse(url) ?? _currentUri;
+          });
+          _refreshHistory();
+        },
+        onUrlChange: (change) {
+          final url = change.url;
+          if (url == null || !mounted) return;
+          final parsed = Uri.tryParse(url);
+          if (parsed != null &&
+              CameraSetupNavigationPolicy.allows(parsed, widget.uri, allowHttpFallback: _allowHttpFallback)) {
+            setState(() {
+              _currentUri = parsed;
+              _addressController.text = url;
+            });
+          }
         },
         onWebResourceError: (error) {
           if (error.isForMainFrame == true && mounted) {
             setState(() => _failure = error.description);
           }
         },
+        onHttpAuthRequest: _handleHttpAuthRequest,
         onNavigationRequest: (request) {
           final candidate = Uri.tryParse(request.url);
           if (candidate != null &&
-              CameraSetupNavigationPolicy.allows(candidate, widget.uri)) {
+              CameraSetupNavigationPolicy.allows(candidate, widget.uri, allowHttpFallback: _allowHttpFallback)) {
             return NavigationDecision.navigate;
           }
           if (mounted) {
@@ -61,11 +93,132 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
       ..loadRequest(widget.uri);
   }
 
+  Future<void> _refreshHistory() async {
+    final back = await _controller.canGoBack();
+    final forward = await _controller.canGoForward();
+    if (mounted) {
+      setState(() {
+        _canGoBack = back;
+        _canGoForward = forward;
+      });
+    }
+  }
+
+  Future<void> _handleHttpAuthRequest(HttpAuthRequest request) async {
+    if (request.host.toLowerCase() != widget.uri.host.toLowerCase()) {
+      request.onCancel();
+      if (mounted) {
+        setState(() => _failure =
+            'Authentication from a host other than the selected camera was blocked.');
+      }
+      return;
+    }
+
+    final username = TextEditingController();
+    final password = TextEditingController();
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Camera login'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('The camera at ${request.host} requires HTTP authentication.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: username,
+              autofocus: true,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Username'),
+            ),
+            TextField(
+              controller: password,
+              obscureText: true,
+              onSubmitted: (_) => Navigator.pop(dialogContext, true),
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign in'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true && mounted) {
+      request.onProceed(WebViewCredential(
+        user: username.text,
+        password: password.text,
+      ));
+    } else {
+      request.onCancel();
+    }
+    username.dispose();
+    password.dispose();
+  }
+
+  Future<void> _submitAddress() async {
+    var candidate = Uri.tryParse(_addressController.text.trim());
+    if (candidate != null && candidate.scheme.isEmpty) {
+      candidate = candidate.replace(scheme: _currentUri?.scheme ?? widget.uri.scheme);
+    }
+    if (candidate == null ||
+        !CameraSetupNavigationPolicy.allows(candidate, widget.uri)) {
+      setState(() => _failure =
+          'Enter an HTTP or HTTPS address for this camera only. Other hosts are blocked.');
+      _addressController.text = _currentUri?.toString() ?? widget.uri.toString();
+      return;
+    }
+    if (candidate.scheme == 'http' && widget.uri.scheme == 'https') {
+      _allowHttpFallback = true;
+    }
+    await _controller.loadRequest(candidate);
+  }
+
+  Future<void> _tryAlternateScheme() async {
+    final current = _currentUri ?? widget.uri;
+    final nextScheme = current.scheme == 'https' ? 'http' : 'https';
+    final port = current.hasPort ? current.port : (current.scheme == 'https' ? 443 : 80);
+    final nextPort = switch (port) {
+      443 => 80,
+      8443 => 8080,
+      80 => 443,
+      8080 => 8443,
+      _ => port,
+    };
+    final next = current.replace(
+      scheme: nextScheme,
+      port: nextPort == (nextScheme == 'https' ? 443 : 80) ? null : nextPort,
+    );
+    if (nextScheme == 'http' && widget.uri.scheme == 'https') {
+      _allowHttpFallback = true;
+    }
+    await _controller.loadRequest(next);
+  }
+
+  @override
+  void dispose() {
+    _addressController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: [
+        IconButton(
+          tooltip: 'Try ${_currentUri?.scheme == 'https' ? 'HTTP' : 'HTTPS'}',
+          onPressed: _tryAlternateScheme,
+          icon: const Icon(Icons.swap_horiz),
+        ),
         IconButton(
           tooltip: 'Reload camera page',
           onPressed: () => _controller.reload(),
@@ -80,6 +233,46 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           : null,
     ),
     body: Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+        child: Row(children: [
+          IconButton(
+            tooltip: 'Back',
+            onPressed: _canGoBack ? () async {
+              await _controller.goBack();
+              _refreshHistory();
+            } : null,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          IconButton(
+            tooltip: 'Forward',
+            onPressed: _canGoForward ? () async {
+              await _controller.goForward();
+              _refreshHistory();
+            } : null,
+            icon: const Icon(Icons.arrow_forward),
+          ),
+          Expanded(
+            child: TextField(
+              controller: _addressController,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _submitAddress(),
+              decoration: const InputDecoration(
+                isDense: true,
+                prefixIcon: Icon(Icons.lock_outline),
+                hintText: 'Camera address',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Open camera address',
+            onPressed: _submitAddress,
+            icon: const Icon(Icons.arrow_circle_right),
+          ),
+        ]),
+      ),
       if (_failure != null)
         Material(
           color: Theme.of(context).colorScheme.errorContainer,
@@ -100,7 +293,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
           child: Row(children: [
             const Expanded(
               child: Text(
-                'Only this camera host can be opened. A loaded page does not prove activation.',
+                'Only this camera host can be opened. Credentials are requested only when the camera challenges for HTTP authentication. A loaded page does not prove activation.',
                 style: TextStyle(fontSize: 11),
               ),
             ),
