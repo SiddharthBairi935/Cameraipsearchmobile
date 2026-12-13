@@ -45,5 +45,23 @@ void main() {
       );
       expect(await file.readAsString(), corrupt);
     });
+
+    test('merges concurrent history saves instead of dropping earlier entries', () async {
+      final first = OperationHistoryEntry(id: 101, occurredAt: DateTime.utc(2026, 12, 12), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'first');
+      final second = OperationHistoryEntry(id: 102, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Reachability', target: '192.168.1.11', outcome: 'Completed', details: 'second');
+      await Future.wait([store.saveHistory([first]), store.saveHistory([second])]);
+      final restored = await store.loadHistory();
+      expect(restored.map((entry) => entry.id).toSet(), {101, 102});
+      expect(restored.first.id, 102);
+    });
+
+    test('does not overwrite malformed history during a save', () async {
+      final file = File('${directory.path}/history.json');
+      const corrupt = '{"schemaVersion":1,"entries":[{"id":';
+      await file.writeAsString(corrupt);
+      final entry = OperationHistoryEntry(id: 103, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'new');
+      await expectLater(store.saveHistory([entry]), throwsFormatException);
+      expect(await file.readAsString(), corrupt);
+    });
   });
 }
