@@ -218,6 +218,7 @@ from pathlib import Path
 # template spelling. Fail loudly if the template changes unexpectedly.
 import re
 import os
+import plistlib
 
 compile_sdk_updated = False
 for gradle_file in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]:
@@ -295,27 +296,19 @@ if manifest.exists():
 
 plist = Path("ios/Runner/Info.plist")
 if plist.exists():
-    content = plist.read_text()
-    # Permit local-network camera HTTP pages in WKWebView without relaxing
-    # transport security for ordinary remote web content.
-    if "<key>NSAppTransportSecurity</key>" not in content:
-        ats = """<key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsLocalNetworking</key>
-        <true/>
-    </dict>
-"""
-        content = content.replace("</dict>", ats + "</dict>", 1)
-    display_key = "<key>CFBundleDisplayName</key>"
-    if display_key in content:
-        content = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)", r"\1Oxita Camera IP Search\2", content, count=1)
-    else:
-        content = content.replace("</dict>", display_key + "\n    <string>Oxita Camera IP Search</string>\n</dict>", 1)
-    key = "<key>NSLocalNetworkUsageDescription</key>"
-    if key not in content:
-        entry = key + "\n    <string>Discover and configure compatible cameras on your local network.</string>\n"
-        content = content.replace("</dict>", entry + "</dict>", 1)
-    plist.write_text(content)
+    with plist.open("rb") as stream:
+        plist_data = plistlib.load(stream)
+    ats = plist_data.setdefault("NSAppTransportSecurity", {})
+    if not isinstance(ats, dict):
+        ats = {}
+        plist_data["NSAppTransportSecurity"] = ats
+    ats.setdefault("NSAllowsLocalNetworking", True)
+    plist_data["CFBundleDisplayName"] = "Oxita Camera IP Search"
+    plist_data["NSLocalNetworkUsageDescription"] = (
+        "Discover and configure compatible cameras on your local network."
+    )
+    with plist.open("wb") as stream:
+        plistlib.dump(plist_data, stream, fmt=plistlib.FMT_XML, sort_keys=False)
 
 # Request the iOS multicast entitlement used by ONVIF WS-Discovery and SSDP.
 # Apple must approve this capability and the provisioning profile must include it.
