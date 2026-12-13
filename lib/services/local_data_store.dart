@@ -72,8 +72,110 @@ class LocalDataStore {
   }
 
   String _identity(CameraDevice device) {
-    final mac = device.macAddress.trim().toLowerCase();
-    if (mac.isNotEmpty) return 'mac:$mac';
+    final mac = device.macAddress.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toLowerCase();
+    if (RegExp(r'^[0-9a-f]{12}
+    final serial = device.serialNumber.trim().toLowerCase();
+    final vendor = device.manufacturer.trim().toLowerCase();
+    if (serial.isNotEmpty && vendor.isNotEmpty) return 'serial:$vendor:$serial';
+    return 'id:${device.id}';
+  }
+
+  Future<List<CameraDevice>> loadInventory() async {
+    final root = await _read('inventory.json');
+    if (root == null) return [];
+    if (root['schemaVersion'] != _schemaVersion) {
+      throw const FormatException('Unsupported saved-inventory schema version. The original file was left unchanged.');
+    }
+    final raw = root['devices'];
+    if (raw is! List) throw const FormatException('Saved inventory has an invalid devices collection.');
+    return raw.whereType<Map>().map((entry) {
+      try {
+        final device = CameraDevice.fromJson(Map<String, dynamic>.from(entry));
+        // Interface tokens are session-scoped and must never survive restart.
+        return device.copyWith(
+          networkInterfaceToken: '',
+          onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
+          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
+          isCandidate: false,
+          reachabilityStatus: 'Not checked',
+          reachabilityCheckedAt: '',
+        );
+      } catch (_) {
+        return null;
+      }
+    }).whereType<CameraDevice>().toList(growable: false);
+  }
+
+  Future<List<CameraDevice>> mergeInventory(Iterable<CameraDevice> observed) {
+    final snapshot = List<CameraDevice>.of(observed);
+    return _serialize(() async {
+      final merged = <String, CameraDevice>{
+        for (final device in await loadInventory()) _identity(device): device,
+      };
+      for (final device in snapshot) {
+        if (device.ipAddress.trim().isEmpty) continue;
+        merged[_identity(device)] = device.copyWith(
+          networkInterfaceToken: '',
+          onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
+          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
+          isCandidate: false,
+        );
+      }
+      final devices = merged.values.toList(growable: false);
+      await _write('inventory.json', {
+        'schemaVersion': _schemaVersion,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'devices': devices.map((device) => device.toJson()).toList(),
+      });
+      return devices;
+    });
+  }
+
+  Future<List<OperationHistoryEntry>> loadHistory() async {
+    final root = await _read('history.json');
+    if (root == null) return [];
+    if (root['schemaVersion'] != _schemaVersion) {
+      throw const FormatException('Unsupported operation-history schema version. The original file was left unchanged.');
+    }
+    final raw = root['entries'];
+    if (raw is! List) throw const FormatException('Operation history has an invalid entries collection.');
+    return raw.whereType<Map>().map((entry) {
+      try {
+        return OperationHistoryEntry.fromMap(Map<String, Object?>.from(entry));
+      } catch (_) {
+        return null;
+      }
+    }).whereType<OperationHistoryEntry>().take(_historyLimit).toList();
+  }
+
+  Future<void> saveHistory(List<OperationHistoryEntry> entries) {
+    final snapshot = List<OperationHistoryEntry>.of(entries);
+    return _serialize(() async {
+      // Merge with the on-disk history so a write racing startup restoration
+      // cannot replace older records with a partial in-memory snapshot.
+      final mergedById = <int, OperationHistoryEntry>{
+        for (final entry in await loadHistory()) entry.id: entry,
+      };
+      for (final entry in snapshot) {
+        mergedById[entry.id] = entry;
+      }
+      final merged = mergedById.values.toList()
+        ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+      await _write('history.json', {
+        'schemaVersion': _schemaVersion,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'entries': merged.take(_historyLimit).map((entry) => {
+          'id': entry.id,
+          'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
+          'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
+          'target': SensitiveDataRedactor.redact(entry.target, maxLength: 2000),
+          'outcome': SensitiveDataRedactor.redact(entry.outcome, maxLength: 2000),
+          'details': SensitiveDataRedactor.redact(entry.details, maxLength: 2000),
+        }).toList(),
+      });
+    });
+  }}
+).hasMatch(mac)) return 'mac:$mac';
     final serial = device.serialNumber.trim().toLowerCase();
     final vendor = device.manufacturer.trim().toLowerCase();
     if (serial.isNotEmpty && vendor.isNotEmpty) return 'serial:$vendor:$serial';
