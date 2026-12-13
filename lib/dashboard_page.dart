@@ -155,6 +155,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   String manufacturerFilter = 'All manufacturers', statusFilter = 'All statuses', deviceTypeFilter = 'All device types';
   String reachabilityProgress = '', subnetProgress = '';
   Timer? _inventoryPersistDebounce;
+  String? localStoreWarning;
 
   @override
   void initState() {
@@ -290,17 +291,25 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         loading = false;
       });
       await _loadNativeInterfaceDetails(interfaceName);
+      final restoreWarnings = <String>[];
       try {
         final restoredInventory = await localDataStore.loadInventory();
-        final restoredHistory = await localDataStore.loadHistory();
-        if (mounted) {
-          setState(() {
-            savedInventory = restoredInventory;
-            historyEntries = restoredHistory;
-          });
-        }
+        if (mounted) setState(() => savedInventory = restoredInventory);
       } catch (error) {
-        await diagnostics.log('warning', 'Local inventory/history could not be restored: $error');
+        restoreWarnings.add('saved inventory');
+        await diagnostics.log('warning', 'Local inventory could not be restored: $error');
+      }
+      try {
+        final restoredHistory = await localDataStore.loadHistory();
+        if (mounted) setState(() => historyEntries = restoredHistory);
+      } catch (error) {
+        restoreWarnings.add('operation history');
+        await diagnostics.log('warning', 'Local operation history could not be restored: $error');
+      }
+      if (mounted) {
+        setState(() => localStoreWarning = restoreWarnings.isEmpty
+            ? null
+            : 'Could not load ${restoreWarnings.join(' and ')}. Original local files were preserved.');
       }
     } catch (error) {
       if (mounted) setState(() => loading = false);
@@ -329,8 +338,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   Future<void> _persistSavedInventory() async {
     try {
       final merged = await localDataStore.mergeInventory(discovery.devices);
-      if (mounted) setState(() => savedInventory = merged);
+      if (mounted) setState(() { savedInventory = merged; localStoreWarning = null; });
     } catch (error) {
+      if (mounted) setState(() => localStoreWarning = 'Saved inventory could not be updated. The previous local file was preserved.');
       await diagnostics.log('warning', 'Local inventory save failed: $error');
     }
   }
@@ -2266,6 +2276,24 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             child: _heading('More', 'Saved inventory, operation history and app settings'),
           ),
         ),
+        if (localStoreWarning != null)
+          Material(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(children: [
+                const Icon(Icons.warning_amber_rounded, size: 18),
+                const SizedBox(width: 8),
+                Expanded(child: Text(localStoreWarning!, style: const TextStyle(fontSize: 11))),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Dismiss storage warning',
+                  onPressed: () => setState(() => localStoreWarning = null),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ]),
+            ),
+          ),
         const TabBar(
           isScrollable: true,
           tabs: [Tab(text: 'Saved devices'), Tab(text: 'History'), Tab(text: 'Settings')],
