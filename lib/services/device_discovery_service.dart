@@ -266,7 +266,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       var totalHostsScanned = 0;
       for (final target in targets) {
         if (_disposed || sessionGeneration != _liveSessionGeneration || _cancelSubnet) break;
-        var targetHostsScanned = 0;
+        var targetPhaseChecks = 0;
         var targetCandidates = 0;
         await scanSubnet(
           target.localAddress,
@@ -275,18 +275,19 @@ class DeviceDiscoveryService extends ChangeNotifier {
           fullSubnet: false,
           preserveSessionHosts: true,
           onProgress: (completed, total, candidates) {
-            targetHostsScanned = completed;
+            targetPhaseChecks = completed;
             targetCandidates = candidates;
             if (!_disposed && sessionGeneration == _liveSessionGeneration) {
               _setStatus(
-                'Automatic subnet scan on ${target.interfaceName}: '
+                'Automatic ${_subnetPhase.toLowerCase()} on ${target.interfaceName}: '
                 '${target.localAddress.address}/${target.prefixLength} · '
-                '$completed/$total hosts · $candidates unverified candidates.',
+                '$completed/$total host-phase checks · $candidates candidates · '
+                'elapsed $subnetElapsedLabel.',
               );
             }
           },
         );
-        totalHostsScanned += targetHostsScanned;
+        totalHostsScanned += targetPhaseChecks;
         totalCandidates += targetCandidates;
         if (_cancelSubnet || _disposed || sessionGeneration != _liveSessionGeneration) break;
         completedTargets++;
@@ -299,7 +300,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       } else {
         _lastSubnetScanSummary =
             'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
-            '$totalHostsScanned host(s) checked and $totalCandidates unverified candidate(s) found. '
+            '$totalHostsScanned fast/deep host-phase check(s) completed and $totalCandidates unverified candidate(s) found. '
             '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
             '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}';
       }
