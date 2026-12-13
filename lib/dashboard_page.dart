@@ -1630,7 +1630,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     const SizedBox(height: 14),
     DropdownButtonFormField<String>(
       key: ValueKey(interfaceName), initialValue: interfaceName, isExpanded: true,
-      decoration: const InputDecoration(labelText: 'Network interface', prefixIcon: Icon(Icons.lan_outlined)),
+      decoration: const InputDecoration(labelText: 'Interface for subnet tools', prefixIcon: Icon(Icons.lan_outlined)),
       items: [const DropdownMenuItem<String>(value: '', child: Text('All active IPv4 interfaces')),
         ...interfaces.map((n) => DropdownMenuItem(value: n.name, child: Text(n.name)))],
       onChanged: (v) { setState(() => interfaceName = v); unawaited(_loadNativeInterfaceDetails(v)); },
@@ -1662,7 +1662,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (subnetProgress.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(subnetProgress, style: const TextStyle(color: muted))),
     const SizedBox(height: 8),
     _heading('Quick actions', 'Common field workflows'),
-    _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on the selected interface.', () => unawaited(_discover())),
+    _tool(Icons.radar, 'Discover devices', 'ONVIF, Oxita Contract B and UPnP discovery on all active IPv4 interfaces.', () => unawaited(_discover())),
     _tool(Icons.lan, 'Scan subnet', 'Bounded TCP scan. Responding hosts remain unverified candidates.', () => unawaited(_subnet())),
     _tool(Icons.network_check, 'Check reachability', 'Check selected devices or the visible live results.', () => unawaited(_reachability())),
     _tool(Icons.add_link, 'Add device manually', 'Add a known camera IP address or hostname.', () => unawaited(_manual())),
@@ -1679,15 +1679,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             Text('${visible.length} matching · ${discovery.devices.length} total',
               style: const TextStyle(color: muted, fontSize: 11)),
           ])),
-          IconButton(tooltip: 'Refresh current-session history', onPressed: () => setState(() {}),
-            icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'Export CSV', onPressed: () => unawaited(_export()),
             icon: const Icon(Icons.file_download_outlined)),
         ]),
         const SizedBox(height: 7),
         DropdownButtonFormField<String>(
           key: ValueKey(interfaceName), initialValue: interfaceName, isExpanded: true,
-          decoration: const InputDecoration(isDense: true, labelText: 'Discovery interface', prefixIcon: Icon(Icons.lan_outlined)),
+          decoration: const InputDecoration(isDense: true, labelText: 'Subnet / maintenance interface', prefixIcon: Icon(Icons.lan_outlined)),
           items: [const DropdownMenuItem<String>(value: '', child: Text('All active IPv4 interfaces')),
             ...interfaces.map((n) => DropdownMenuItem(value: n.name, child: Text(n.name)))],
           onChanged: (v) { setState(() => interfaceName = v); unawaited(_loadNativeInterfaceDetails(v)); },
@@ -1720,7 +1718,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           )),
         const SizedBox(height: 7),
         TextField(controller: search, onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search IP, MAC, model, serial or label')),
+          decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search IP, MAC, manufacturer, model, serial or label')),
         const SizedBox(height: 7),
         Row(children: [
           Expanded(child: DropdownButtonFormField<String>(
@@ -1739,6 +1737,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             onChanged: (v) => setState(() => statusFilter = v ?? 'All statuses'),
           )),
         ]),
+        const SizedBox(height: 7),
+        DropdownButtonFormField<String>(
+          key: ValueKey(manufacturerFilter),
+          initialValue: manufacturerFilter,
+          isExpanded: true,
+          decoration: const InputDecoration(isDense: true, labelText: 'Manufacturer / discovery source'),
+          items: const ['All manufacturers', 'ONVIF devices', 'Oxita devices', 'Other / unknown']
+              .map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis)))
+              .toList(),
+          onChanged: (value) => setState(() => manufacturerFilter = value ?? 'All manufacturers'),
+        ),
         const SizedBox(height: 4),
         Row(children: [
           TextButton(onPressed: () => setState(() => selected.addAll(visible.map(_key))), child: const Text('Select all')),
@@ -2204,7 +2213,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     ]),actions:[IconButton(onPressed:()=>unawaited(_help()),icon:const Icon(Icons.help_outline),tooltip:'Help'),IconButton(onPressed:()=>unawaited(_manual()),icon:const Icon(Icons.add_circle_outline),tooltip:'Add device'),IconButton(onPressed:()=>unawaited(_export()),icon:const Icon(Icons.file_download),tooltip:'Export CSV')]),
     body:SafeArea(child:IndexedStack(index:tab,children:[_overview(),_devices(),_tools(),_maintenance(),_more()])),
     floatingActionButton:tab<2?FloatingActionButton.extended(onPressed:()=>unawaited(_discover()),backgroundColor:red,foregroundColor:Colors.white,
-      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isLiveSession?'Stop discovery':'Discover devices')):null,
+      icon:Icon(discovery.isScanning?Icons.stop:Icons.radar),label:Text(discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning ? 'Stop scan' : 'Discover devices')):null,
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
       NavigationDestination(icon:Icon(Icons.grid_view),label:'Overview'),
       NavigationDestination(icon:Icon(Icons.videocam_outlined),label:'Devices'),
