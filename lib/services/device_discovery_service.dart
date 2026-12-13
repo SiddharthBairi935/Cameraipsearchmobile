@@ -875,7 +875,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
         ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${candidateAddresses.length} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
         : 'Subnet scan complete. ${candidateAddresses.length} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in ${subnetElapsedLabel}.';
     _setStatus(_lastSubnetScanSummary!);
-    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed host(s) checked; $candidates unverified candidate(s) found.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${candidateAddresses.length} unverified candidate(s) found in ${subnetElapsedLabel}.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
