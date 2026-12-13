@@ -14,7 +14,7 @@ import 'sensitive_data_redactor.dart';
 typedef LocalDataDirectoryProvider = Future<Directory> Function();
 
 class LocalDataStore {
-  const LocalDataStore({this.directoryProvider});
+  LocalDataStore({this.directoryProvider});
 
   final LocalDataDirectoryProvider? directoryProvider;
   Future<void> _writeQueue = Future<void>.value();
