@@ -25,6 +25,27 @@ class DeviceIdentityMatcher {
             _knownManufacturer(device.manufacturer));
   }
 
+
+  /// Compares only stable physical identity. Endpoint UUIDs may help find a
+  /// candidate for refresh, but cannot replace a known MAC or serial/vendor pair.
+  static bool matchesStrongIdentity(CameraDevice expected, CameraDevice observed) {
+    final expectedMac = _normalizeMac(expected.macAddress);
+    if (expectedMac.isNotEmpty) {
+      final observedMac = _normalizeMac(observed.macAddress);
+      return observedMac.isNotEmpty && expectedMac == observedMac;
+    }
+
+    final expectedSerial = expected.serialNumber.trim();
+    final observedSerial = observed.serialNumber.trim();
+    final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
+    final observedManufacturer = observed.manufacturer.trim().toLowerCase();
+    return expectedSerial.isNotEmpty &&
+        observedSerial.toLowerCase() == expectedSerial.toLowerCase() &&
+        _knownManufacturer(expectedManufacturer) &&
+        _knownManufacturer(observedManufacturer) &&
+        observedManufacturer == expectedManufacturer;
+  }
+
   static bool matches(CameraDevice expected, CameraDevice observed) {
     final expectedMac = _normalizeMac(expected.macAddress);
     final observedMac = _normalizeMac(observed.macAddress);
