@@ -18,7 +18,7 @@ When a device is not reachable, show camera power/PoE and link checks, selected 
 1. Select a current live candidate.
 2. Refresh available ONVIF identity and network information.
 3. Probe and validate an HTTP(S) setup endpoint on the selected device host.
-4. Open the camera's own setup page in the in-app WebView. Main-frame navigation is restricted to the exact selected camera host and HTTP/HTTPS schemes; user-info URLs and external hosts are blocked. TLS certificate errors are not bypassed. The platform may still restrict local HTTP content; do not weaken OS-wide transport security to make a particular camera load.
+4. Open the camera's own setup page in the in-app WebView. Top-level navigation is restricted to the selected camera host and HTTP/HTTPS schemes; user-info URLs and external top-level hosts are blocked. A self-signed certificate for the selected camera requires explicit one-time user approval; other certificate errors remain blocked. Embedded subresources are not fully sandboxed by the current cross-platform WebView plugin. Android cleartext HTTP is enabled app-wide in the generated manifest for legacy camera pages, so prefer HTTPS and use HTTP only on a trusted local network.
 5. Ask the user to return after completing the camera's documented setup.
 6. Start fresh discovery on the selected interface and match stable identity evidence. After identity matching, refresh ONVIF device information and record a network read-back comparison for IP address, subnet mask, gateway, DNS and DHCP when both baseline and fresh values are known.
 7. Report identity match, reachability-only, no match or timeout distinctly. Never infer activation from a page launch or same-IP response.
@@ -37,7 +37,7 @@ Record, for every tested camera: vendor, exact model, hardware revision, firmwar
 
 ## Validation
 
-Run dart format, flutter analyze and flutter test. Verify on Android and iOS physical devices, including permission denial, background/foreground, interface changes, IP change after setup, and unavailable/legacy camera web pages. Verify that external-host redirects are blocked and invalid TLS certificates are never silently accepted.
+Run dart format, flutter analyze and flutter test. Verify on Android and iOS physical devices, including permission denial, background/foreground, interface changes, IP change after setup, and unavailable/legacy camera web pages. Verify that external top-level redirects are blocked and self-signed camera certificates require explicit approval. Separately review third-party subresource requests because the current plugin does not expose a cross-platform request allowlist.
 
 
 ## Vendor-specific activation evidence reviewed (2026-12-10)
