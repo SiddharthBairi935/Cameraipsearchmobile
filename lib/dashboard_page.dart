@@ -338,6 +338,8 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _inventoryPersistDebounce?.cancel();
+      unawaited(_persistSavedInventory());
       if (discovery.isScanning || discovery.isLiveSession || discovery.isSubnetScanning) {
         unawaited(discovery.cancelDiscovery());
       }
@@ -528,7 +530,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           'Activation probe: ${assessment.activationProbeStatus.name}\n'
           'Activation verified: ${assessment.activationVerified ? 'Yes' : 'No'}\n'
           'Limitations: ${assessment.limitations.join(' | ')}\n'
-          'Setup URL: $uri\n\n'
+          'Setup URL: $uri\n'
+          'Connection security: ${uri.scheme.toUpperCase()}\n'
+          '${uri.scheme == 'http' ? 'Warning: HTTP is unencrypted. Camera page contents and credentials may be visible to other devices on the network. Continue only on a trusted local network.\n\n' : 'HTTPS protects the connection when the camera certificate is trusted. A self-signed certificate requires a separate one-time confirmation.\n\n'}'
           'The camera will perform its own documented activation. Oxita will not guess credentials or mark activation successful just because this page opens.',
         ),
         actions: [
