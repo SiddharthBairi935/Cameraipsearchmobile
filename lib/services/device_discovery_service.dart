@@ -47,6 +47,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
   static const projectPort = 9988;
   static const onvifPort = 3702;
   static const ssdpPort = 1900;
+  static const fastSubnetPorts = [80, 443, 554, 8000, 8080, 8554, 8899, 34567, 37777, 25001];
+  static const deepSubnetPorts = [22, 23, 53, 81, 135, 139, 445, 515, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8001, 8081, 8443, 9000, 9100];
   static final InternetAddress ssdpGroup = InternetAddress('239.255.255.250');
   static final InternetAddress onvifGroup = InternetAddress('239.255.255.250');
 
@@ -787,8 +789,6 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
       hosts.add(host);
     }
-    const fastPorts = [80, 443, 554, 8000, 8080, 8554, 8899, 34567, 37777, 25001];
-    const deepPorts = [22, 23, 53, 81, 135, 139, 445, 515, 631, 2869, 3389, 5000, 5001, 5357, 7547, 8001, 8081, 8443, 9000, 9100];
     var completed = 0;
     final candidateAddresses = <String>{};
     final stopwatch = Stopwatch()..start();
@@ -854,14 +854,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
 
     try {
-      await runPhase(fastPorts, 'Fast discovery');
+      await runPhase(fastSubnetPorts, 'Fast discovery');
       if (!_cancelSubnet && !_disposed) {
         _subnetPhase = 'Deep scan';
         _setStatus(
           'Fast discovery complete · ${candidateAddresses.length} candidates · '
           'starting deep scan · elapsed $subnetElapsedLabel',
         );
-        await runPhase(deepPorts, 'Deep scan');
+        await runPhase(deepSubnetPorts, 'Deep scan');
       }
     } finally {
       _isSubnetScanning = false;
