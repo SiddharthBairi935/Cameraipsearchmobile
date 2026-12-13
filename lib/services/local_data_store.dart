@@ -110,25 +110,25 @@ class LocalDataStore {
   Future<List<CameraDevice>> mergeInventory(Iterable<CameraDevice> observed) {
     final snapshot = List<CameraDevice>.of(observed);
     return _serialize(() async {
-    final merged = <String, CameraDevice>{
-      for (final device in await loadInventory()) _identity(device): device,
-    };
-    for (final device in snapshot) {
-      if (device.ipAddress.trim().isEmpty) continue;
-      merged[_identity(device)] = device.copyWith(
-        networkInterfaceToken: '',
-        onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
-        deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
-        isCandidate: false,
-      );
-    }
-    final devices = merged.values.toList(growable: false);
-    await _write('inventory.json', {
-      'schemaVersion': _schemaVersion,
-      'updatedAt': DateTime.now().toUtc().toIso8601String(),
-      'devices': devices.map((device) => device.toJson()).toList(),
-    });
-    return devices;
+      final merged = <String, CameraDevice>{
+        for (final device in await loadInventory()) _identity(device): device,
+      };
+      for (final device in snapshot) {
+        if (device.ipAddress.trim().isEmpty) continue;
+        merged[_identity(device)] = device.copyWith(
+          networkInterfaceToken: '',
+          onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
+          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
+          isCandidate: false,
+        );
+      }
+      final devices = merged.values.toList(growable: false);
+      await _write('inventory.json', {
+        'schemaVersion': _schemaVersion,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'devices': devices.map((device) => device.toJson()).toList(),
+      });
+      return devices;
     });
   }
 
@@ -149,18 +149,18 @@ class LocalDataStore {
   Future<void> saveHistory(List<OperationHistoryEntry> entries) {
     final snapshot = List<OperationHistoryEntry>.of(entries);
     return _serialize(() async {
-    await _write('history.json', {
-      'schemaVersion': _schemaVersion,
-      'updatedAt': DateTime.now().toUtc().toIso8601String(),
-      'entries': snapshot.take(_historyLimit).map((entry) => {
-        'id': entry.id,
-        'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
-        'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
-        'target': SensitiveDataRedactor.redact(entry.target, maxLength: 2000),
-        'outcome': SensitiveDataRedactor.redact(entry.outcome, maxLength: 2000),
-        'details': SensitiveDataRedactor.redact(entry.details, maxLength: 2000),
-      }).toList(),
-    });
+      await _write('history.json', {
+        'schemaVersion': _schemaVersion,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'entries': snapshot.take(_historyLimit).map((entry) => {
+          'id': entry.id,
+          'occurred_at': entry.occurredAt.toUtc().toIso8601String(),
+          'operation': SensitiveDataRedactor.redact(entry.operation, maxLength: 2000),
+          'target': SensitiveDataRedactor.redact(entry.target, maxLength: 2000),
+          'outcome': SensitiveDataRedactor.redact(entry.outcome, maxLength: 2000),
+          'details': SensitiveDataRedactor.redact(entry.details, maxLength: 2000),
+        }).toList(),
+      });
     });
   }
 }
