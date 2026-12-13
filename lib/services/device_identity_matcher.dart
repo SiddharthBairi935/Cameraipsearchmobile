@@ -51,6 +51,8 @@ class DeviceIdentityMatcher {
     return expectedMac.isNotEmpty || hasSerialIdentity;
   }
 
+  /// Looser candidate correlation for rediscovery/refresh only. Never use this
+  /// method to authorize a sensitive write or claim a strong identity match.
   static bool matches(CameraDevice expected, CameraDevice observed) {
     final expectedMac = _normalizeMac(expected.macAddress);
     final observedMac = _normalizeMac(observed.macAddress);
