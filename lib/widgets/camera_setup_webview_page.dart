@@ -247,7 +247,7 @@ class _CameraSetupWebViewPageState extends State<CameraSetupWebViewPage> {
             tooltip: 'Back',
             onPressed: _canGoBack ? () async {
               await _controller.goBack();
-              _refreshHistory();
+              await _refreshHistory();
             } : null,
             icon: const Icon(Icons.arrow_back),
           ),
