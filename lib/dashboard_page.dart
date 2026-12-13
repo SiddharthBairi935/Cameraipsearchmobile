@@ -667,6 +667,22 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
   }
 
+  List<String> get manufacturerOptions {
+    final byNormalizedName = <String, String>{};
+    for (final device in discovery.devices) {
+      final name = device.manufacturer.trim();
+      final normalized = name.toLowerCase();
+      if (name.isEmpty || normalized == 'unknown' || normalized == 'oxita' ||
+          normalized == 'onvif device (manufacturer unknown)') continue;
+      byNormalizedName.putIfAbsent(normalized, () => name);
+    }
+    final vendors = byNormalizedName.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final options = <String>['All manufacturers', ...vendors, 'ONVIF devices', 'Oxita devices', 'Other / unknown'];
+    if (!options.contains(manufacturerFilter)) options.insert(1, manufacturerFilter);
+    return options;
+  }
+
   Future<void> _openLiveView(CameraDevice device) async {
     Uri? initialStreamUri;
     String initialUsername = '';
@@ -712,10 +728,11 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     );
     final oxitaDevice = isOxitaDevice(d);
     final vendor = switch (manufacturerFilter) {
+      'All manufacturers' => true,
       'ONVIF devices' => hasOnvif,
       'Oxita devices' => oxitaDevice,
       'Other / unknown' => !hasOnvif && !oxitaDevice,
-      _ => true,
+      _ => d.manufacturer.trim().toLowerCase() == manufacturerFilter.trim().toLowerCase(),
     };
     final classification = DeviceClassifier.classify(d);
     final typeMatch = deviceTypeFilter == 'All device types' || classification.key == deviceTypeFilter.toLowerCase();
@@ -1801,7 +1818,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           initialValue: manufacturerFilter,
           isExpanded: true,
           decoration: const InputDecoration(isDense: true, labelText: 'Manufacturer / discovery source'),
-          items: const ['All manufacturers', 'ONVIF devices', 'Oxita devices', 'Other / unknown']
+          items: manufacturerOptions
               .map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis)))
               .toList(),
           onChanged: (value) => setState(() => manufacturerFilter = value ?? 'All manufacturers'),
