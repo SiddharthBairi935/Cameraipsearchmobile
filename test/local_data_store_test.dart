@@ -1,0 +1,43 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:camera_ip_search_mobile/models/camera_device.dart';
+import 'package:camera_ip_search_mobile/services/local_data_store.dart';
+
+void main() {
+  group('LocalDataStore', () {
+    late Directory directory;
+    late LocalDataStore store;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('oxita-local-store-');
+      store = LocalDataStore(directoryProvider: () async => directory);
+    });
+
+    tearDown(() async {
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    test('serializes concurrent inventory read-merge-write operations', () async {
+      const first = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', macAddress: '00:11:22:33:44:55');
+      const second = CameraDevice(id: 'camera-b', ipAddress: '192.168.1.11', macAddress: '00:11:22:33:44:66');
+      await Future.wait([store.mergeInventory([first]), store.mergeInventory([second])]);
+      final restored = await store.loadInventory();
+      expect(restored.map((device) => device.ipAddress).toSet(), {'192.168.1.10', '192.168.1.11'});
+    });
+
+    test('strips session interface tokens and reachability on reload', () async {
+      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', isCandidate: true, reachabilityStatus: 'Reachable');
+      await store.mergeInventory([device]);
+      final restored = (await store.loadInventory()).single;
+      expect(restored.networkInterfaceToken, isEmpty);
+      expect(restored.isCandidate, isFalse);
+      expect(restored.reachabilityStatus, 'Not checked');
+    });
+
+    test('ignores malformed inventory without partially importing it', () async {
+      await File(directory.path + '/inventory.json').writeAsString('{"schemaVersion":1,"devices":[{"id":');
+      expect(await store.loadInventory(), isEmpty);
+    });
+  });
+}
