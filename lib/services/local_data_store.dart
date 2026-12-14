@@ -83,7 +83,9 @@ class LocalDataStore {
   String _serialIdentity(CameraDevice device) {
     final serial = device.serialNumber.trim().toLowerCase();
     final vendor = device.manufacturer.trim().toLowerCase();
-    if (serial.isEmpty || vendor.isEmpty || vendor == 'unknown' || vendor == 'n/a') {
+    if (serial.isEmpty || vendor.isEmpty || vendor == 'unknown' || vendor == 'n/a' ||
+        vendor.contains('unknown') || vendor.contains('unverified') ||
+        serial == 'unknown' || serial == 'n/a' || serial.contains('unknown')) {
       return '';
     }
     return 'serial:$vendor:$serial';
