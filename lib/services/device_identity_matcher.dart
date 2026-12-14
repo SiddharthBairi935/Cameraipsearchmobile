@@ -52,6 +52,7 @@ class DeviceIdentityMatcher {
   /// Compares only stable physical identity. Endpoint UUIDs may help find a
   /// candidate for refresh, but cannot replace a known MAC or serial/vendor pair.
   static bool matchesStrongIdentity(CameraDevice expected, CameraDevice observed) {
+    if (hasConflictingSerialIdentity(expected, observed)) return false;
     final expectedMac = normalizeMac(expected.macAddress);
     if (expectedMac.isNotEmpty) {
       final observedMac = normalizeMac(observed.macAddress);
