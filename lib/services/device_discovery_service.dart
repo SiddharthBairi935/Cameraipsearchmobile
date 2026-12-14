@@ -516,7 +516,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final mac = _normalizedMac(observation.macAddress);
     if (mac.isNotEmpty) {
       for (final entry in _devices.entries) {
-        if (_normalizedMac(entry.value.macAddress) == mac) return entry.key;
+        if (_normalizedMac(entry.value.macAddress) == mac &&
+            !DeviceIdentityMatcher.hasConflictingSerialIdentity(entry.value, observation)) return entry.key;
       }
     }
     if (observation.onvifEndpoint.isNotEmpty) {
