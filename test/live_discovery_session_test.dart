@@ -87,6 +87,73 @@ void main() {
       service.dispose();
     });
 
+    test('keeps conflicting serial identities separate when MAC and IP are reused', () {
+      final service = DeviceDiscoveryService();
+      const first = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.50',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        model: 'Cam X',
+        serialNumber: 'SERIAL-A',
+        onvifEndpoint: 'urn:uuid:camera-a',
+        discoverySources: ['ONVIF GetDeviceInformation'],
+      );
+      const second = CameraDevice(
+        id: 'camera-b',
+        ipAddress: '192.168.1.50',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        model: 'Cam X',
+        serialNumber: 'SERIAL-B',
+        onvifEndpoint: 'urn:uuid:camera-b',
+        discoverySources: ['ONVIF GetDeviceInformation'],
+      );
+
+      service.mergeObservedDeviceForTesting(first);
+      service.mergeObservedDeviceForTesting(second);
+      expect(service.devices, hasLength(2));
+      expect(service.devices.map((device) => device.serialNumber).toSet(),
+          {'SERIAL-A', 'SERIAL-B'});
+
+      service.updateReachability(second, 'Reachable');
+      final bySerial = {
+        for (final device in service.devices) device.serialNumber: device,
+      };
+      expect(bySerial['SERIAL-A']!.reachabilityStatus, 'Not checked');
+      expect(bySerial['SERIAL-B']!.reachabilityStatus, 'Reachable');
+      service.dispose();
+    });
+
+    test('partial device updates preserve confirmed metadata', () {
+      final service = DeviceDiscoveryService();
+      const original = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.51',
+        macAddress: '00:11:22:33:44:66',
+        manufacturer: 'Acme',
+        model: 'Cam Y',
+        serialNumber: 'SERIAL-Y',
+        networkSummary: '192.168.1.51 / 255.255.255.0',
+        discoverySources: ['ONVIF WS-Discovery'],
+      );
+      service.mergeObservedDeviceForTesting(original);
+      service.updateDevice(original.copyWith(
+        userLabel: 'Front gate',
+        discoverySources: ['ONVIF GetStreamUri'],
+      ));
+      expect(service.devices, hasLength(1));
+      expect(service.devices.single.userLabel, 'Front gate');
+      expect(service.devices.single.manufacturer, 'Acme');
+      expect(service.devices.single.model, 'Cam Y');
+      expect(service.devices.single.serialNumber, 'SERIAL-Y');
+      expect(service.devices.single.networkSummary,
+          '192.168.1.51 / 255.255.255.0');
+      expect(service.devices.single.discoverySources,
+          containsAll(['ONVIF WS-Discovery', 'ONVIF GetStreamUri']));
+      service.dispose();
+    });
+
     test('clears stale network profile when a verified camera reappears at a new IP', () {
       final service = DeviceDiscoveryService();
       const previous = CameraDevice(
