@@ -76,17 +76,65 @@ class LocalDataStore {
     return uri == null ? '' : uri.replace(userInfo: '').toString();
   }
 
-  String _identity(CameraDevice device) {
-    final mac = DeviceIdentityMatcher.normalizeMac(device.macAddress).toLowerCase();
-    if (mac.isNotEmpty) {
-      return 'mac:$mac';
-    }
+  String _normalizedMac(String value) =>
+      DeviceIdentityMatcher.normalizeMac(value).toLowerCase();
+
+  String _serialIdentity(CameraDevice device) {
     final serial = device.serialNumber.trim().toLowerCase();
     final vendor = device.manufacturer.trim().toLowerCase();
-    if (serial.isNotEmpty && vendor.isNotEmpty) {
-      return 'serial:$vendor:$serial';
+    if (serial.isEmpty || vendor.isEmpty || vendor == 'unknown' || vendor == 'n/a' ||
+        vendor.contains('unknown') || vendor.contains('unverified') ||
+        serial == 'unknown' || serial == 'n/a' || serial.contains('unknown')) {
+      return '';
     }
-    return 'id:${device.id}';
+    return 'serial:$vendor:$serial';
+  }
+
+  String _identity(CameraDevice device) {
+    final mac = _normalizedMac(device.macAddress);
+    final serialIdentity = _serialIdentity(device);
+    if (mac.isNotEmpty) {
+      return serialIdentity.isEmpty ? 'mac:$mac' : 'mac:$mac|$serialIdentity';
+    }
+    if (serialIdentity.isNotEmpty) return serialIdentity;
+    final fallbackId = device.id.trim().isNotEmpty
+        ? device.id.trim()
+        : device.ipAddress.trim();
+    return 'id:$fallbackId';
+  }
+
+  bool _hasStableIdentity(CameraDevice device) =>
+      _normalizedMac(device.macAddress).isNotEmpty ||
+      _serialIdentity(device).isNotEmpty;
+
+  bool _hasStableIdentity(CameraDevice device) =>
+      _normalizedMac(device.macAddress).isNotEmpty ||
+      _serialIdentity(device).isNotEmpty;
+
+  bool _canMerge(CameraDevice existing, CameraDevice incoming) {
+    final existingMac = _normalizedMac(existing.macAddress);
+    final incomingMac = _normalizedMac(incoming.macAddress);
+    final existingSerial = _serialIdentity(existing);
+    final incomingSerial = _serialIdentity(incoming);
+    if (existingMac.isNotEmpty && incomingMac.isNotEmpty) {
+      return existingMac == incomingMac &&
+          (existingSerial.isEmpty || incomingSerial.isEmpty ||
+              existingSerial == incomingSerial);
+    }
+    if (existingSerial.isNotEmpty && incomingSerial.isNotEmpty) {
+      return existingSerial == incomingSerial;
+    }
+    final existingEndpoint = existing.onvifEndpoint.trim().toLowerCase();
+    final incomingEndpoint = incoming.onvifEndpoint.trim().toLowerCase();
+    if (existingEndpoint.isNotEmpty && incomingEndpoint.isNotEmpty &&
+        existingEndpoint == incomingEndpoint) {
+      return !DeviceIdentityMatcher.hasConflictingSerialIdentity(existing, incoming);
+    }
+    if (existing.ipAddress.trim().isEmpty ||
+        existing.ipAddress.trim() != incoming.ipAddress.trim()) {
+      return false;
+    }
+    return !_hasStableIdentity(existing) || !_hasStableIdentity(incoming);
   }
 
   Future<List<CameraDevice>> loadInventory() async {
@@ -116,7 +164,6 @@ class LocalDataStore {
           networkInterfaceToken: '',
           onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
           deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
-          isCandidate: false,
           reachabilityStatus: 'Not checked',
           reachabilityCheckedAt: '',
         );
@@ -137,12 +184,39 @@ class LocalDataStore {
       };
       for (final device in snapshot) {
         if (device.ipAddress.trim().isEmpty) continue;
-        merged[_identity(device)] = device.copyWith(
+        String? matchedKey;
+        for (final entry in merged.entries) {
+          if (_canMerge(entry.value, device)) {
+            matchedKey = entry.key;
+            break;
+          }
+        }
+        final previous = matchedKey == null ? null : merged.remove(matchedKey);
+        final incomingMac = _normalizedMac(device.macAddress).isNotEmpty;
+        final incomingSerial = _serialIdentity(device).isNotEmpty;
+        final incomingManufacturerKnown =
+            device.manufacturer.trim().isNotEmpty &&
+            !device.manufacturer.toLowerCase().contains('unknown') &&
+            !device.manufacturer.toLowerCase().contains('unverified');
+        final mergedDevice = device.copyWith(
+          userLabel: device.userLabel.isNotEmpty
+              ? device.userLabel
+              : previous?.userLabel ?? '',
+          macAddress: incomingMac ? device.macAddress : previous?.macAddress ?? device.macAddress,
+          serialNumber: incomingSerial ? device.serialNumber : previous?.serialNumber ?? device.serialNumber,
+          manufacturer: incomingManufacturerKnown
+              ? device.manufacturer
+              : previous?.manufacturer ?? device.manufacturer,
           networkInterfaceToken: '',
-          onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
-          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
-          isCandidate: false,
+          onvifEndpoint: _safeEndpoint(device.onvifEndpoint.isNotEmpty
+              ? device.onvifEndpoint
+              : previous?.onvifEndpoint ?? ''),
+          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl.isNotEmpty
+              ? device.deviceServiceUrl
+              : previous?.deviceServiceUrl ?? ''),
+          isCandidate: device.isCandidate && (previous?.isCandidate ?? true),
         );
+        merged[_identity(mergedDevice)] = mergedDevice;
       }
       final devices = merged.values.toList(growable: false);
       await _write('inventory.json', {
