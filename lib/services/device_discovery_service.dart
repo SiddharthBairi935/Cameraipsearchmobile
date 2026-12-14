@@ -525,7 +525,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
         final known = entry.value;
         final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
             mac != _normalizedMac(known.macAddress);
-        if (!conflict && known.onvifEndpoint.toLowerCase() == observation.onvifEndpoint.toLowerCase()) { return entry.key; }
+        if (!conflict &&
+            !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
+            known.onvifEndpoint.toLowerCase() == observation.onvifEndpoint.toLowerCase()) {
+          return entry.key;
+        }
       }
     }
     if (observation.serialNumber.isNotEmpty && _known(observation.manufacturer)) {
@@ -541,8 +545,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final known = entry.value;
       final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
           mac != _normalizedMac(known.macAddress);
-      if (!conflict && observation.ipAddress.isNotEmpty &&
-          known.ipAddress == observation.ipAddress) { return entry.key; }
+      if (!conflict &&
+          !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
+          !(DeviceIdentityMatcher.hasStrongIdentity(known) &&
+              DeviceIdentityMatcher.hasStrongIdentity(observation)) &&
+          observation.ipAddress.isNotEmpty &&
+          known.ipAddress == observation.ipAddress) {
+        return entry.key;
+      }
     }
     return null;
   }
