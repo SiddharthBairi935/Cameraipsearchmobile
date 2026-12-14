@@ -38,6 +38,24 @@ void main() {
       }
     });
 
+    test('rejects non-canonical and reserved IPv4 assignment ranges', () {
+      for (final values in [
+        ['192.168.001.20', '192.168.1.30', '255.255.255.0'],
+        ['169.254.1.20', '169.254.1.30', '255.255.255.0'],
+        ['224.0.0.10', '224.0.0.20', '255.255.255.0'],
+        ['127.0.0.10', '127.0.0.20', '255.255.255.0'],
+      ]) {
+        expect(() => IpAssignmentPlanner.build(
+          startAddress: values[0],
+          endAddress: values[1],
+          subnetMask: values[2],
+          selectedDevices: const [
+            IpAssignmentTarget(deviceId: 'a', currentAddress: ''),
+          ],
+        ), throwsFormatException);
+      }
+    });
+
     test('rejects duplicate IDs and insufficient free addresses', () {
       expect(() => IpAssignmentPlanner.build(
         startAddress: '192.168.1.10', endAddress: '192.168.1.20', subnetMask: '255.255.255.0',
