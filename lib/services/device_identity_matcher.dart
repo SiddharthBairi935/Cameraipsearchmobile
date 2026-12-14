@@ -82,10 +82,13 @@ class DeviceIdentityMatcher {
     final rightSerial = right.serialNumber.trim().toLowerCase();
     final leftManufacturer = left.manufacturer.trim().toLowerCase();
     final rightManufacturer = right.manufacturer.trim().toLowerCase();
-    final leftKnown = _knownIdentityValue(leftSerial) && _knownManufacturer(leftManufacturer);
-    final rightKnown = _knownIdentityValue(rightSerial) && _knownManufacturer(rightManufacturer);
-    return leftKnown && rightKnown &&
-        (leftSerial != rightSerial || leftManufacturer != rightManufacturer);
+    final leftSerialKnown = _knownIdentityValue(leftSerial);
+    final rightSerialKnown = _knownIdentityValue(rightSerial);
+    if (!leftSerialKnown || !rightSerialKnown) return false;
+    if (leftSerial != rightSerial) return true;
+    return _knownManufacturer(leftManufacturer) &&
+        _knownManufacturer(rightManufacturer) &&
+        leftManufacturer != rightManufacturer;
   }
   /// Looser candidate correlation for rediscovery/refresh only. Never use this
   /// method to authorize a sensitive write or claim a strong identity match.
