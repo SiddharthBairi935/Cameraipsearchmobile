@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 
 import '../models/camera_device.dart';
+import 'device_identity_matcher.dart';
 import 'onvif_device_service.dart';
 import 'onvif_probe_builder.dart';
 import 'ssdp_discovery_parser.dart';
@@ -426,8 +427,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
       if (device['activated'] != null && device['activated'] is! bool) return null;
       if (device['dhcp'] != null && device['dhcp'] is! bool) return null;
-      final rawMac = (device['mac'] as String? ?? '').trim().toUpperCase().replaceAll('-', ':');
-      final mac = RegExp(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$').hasMatch(rawMac) ? rawMac : '';
+      final mac = DeviceIdentityMatcher.formatMac(device['mac'] as String? ?? '');
       final advertisedIp = InternetAddress.tryParse(device['ipv4'] as String? ?? '');
       final usableAdvertised = advertisedIp != null && advertisedIp.type == InternetAddressType.IPv4 &&
           !advertisedIp.isLoopback && !advertisedIp.isMulticast &&
@@ -510,7 +510,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     return null;
   }
 
-  String _normalizedMac(String value) => value.trim().toUpperCase().replaceAll('-', ':');
+  String _normalizedMac(String value) => DeviceIdentityMatcher.normalizeMac(value);
 
   String? _matchingKey(CameraDevice observation) {
     final mac = _normalizedMac(observation.macAddress);
