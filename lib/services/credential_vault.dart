@@ -87,7 +87,10 @@ class CredentialVault {
       a.scheme.toLowerCase() == scheme.toLowerCase()).toList(growable: false);
   }
 
-  Future<String?> readPassword(CredentialAccount account) => _storage.read(account.passwordKey);
+  Future<String?> readPassword(CredentialAccount account) async {
+    await _mutationQueue;
+    return _storage.read(account.passwordKey);
+  }
 
   Future<void> save({required String endpoint, required String realm, required String scheme,
     required String username, required String password}) {
@@ -114,9 +117,23 @@ class CredentialVault {
   }
 
   Future<void> delete(CredentialAccount account) => _serializeMutation(() async {
+    final previousIndex = await _storage.read(indexKey);
+    final previousPassword = await _storage.read(account.passwordKey);
     final existing = await _readAccounts();
     final next = existing.where((item) => item.identity != account.identity).toList();
     await _storage.write(indexKey, jsonEncode(next.map((item) => item.toJson()).toList()));
-    await _storage.delete(account.passwordKey);
+    try {
+      await _storage.delete(account.passwordKey);
+    } catch (_) {
+      if (previousIndex == null) {
+        await _storage.delete(indexKey);
+      } else {
+        await _storage.write(indexKey, previousIndex);
+      }
+      if (previousPassword != null) {
+        await _storage.write(account.passwordKey, previousPassword);
+      }
+      rethrow;
+    }
   });
 }
