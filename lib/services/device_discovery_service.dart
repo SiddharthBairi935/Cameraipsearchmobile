@@ -84,7 +84,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (_disposed) return;
     device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
     final matched = _matchingKey(device);
-    final key = matched ?? (device.macAddress.isNotEmpty ? device.macAddress : device.id);
+    final mac = _normalizedMac(device.macAddress);
+    final key = matched ?? (mac.isNotEmpty
+        ? mac
+        : (device.ipAddress.isNotEmpty ? device.ipAddress : device.id));
     if (key.isEmpty) return;
     if (matched != null && matched != key) _devices.remove(matched);
     _devices[key] = device;
@@ -95,7 +98,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void updateReachability(CameraDevice device, String result) {
     if (_disposed) return;
-    final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
+    final key = _matchingKey(device) ??
+        (_normalizedMac(device.macAddress).isNotEmpty
+            ? _normalizedMac(device.macAddress)
+            : (device.ipAddress.isNotEmpty ? device.ipAddress : device.id));
     final existing = _devices[key];
     if (existing != null) {
       _devices[key] = existing.copyWith(reachabilityStatus: result);
@@ -528,8 +534,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (observation.onvifEndpoint.isNotEmpty) {
       for (final entry in _devices.entries) {
         final known = entry.value;
-        final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
-            mac != _normalizedMac(known.macAddress);
+        final knownMac = _normalizedMac(known.macAddress);
+        final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
         if (!conflict &&
             !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
             known.onvifEndpoint.toLowerCase() == observation.onvifEndpoint.toLowerCase()) {
@@ -548,8 +554,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     for (final entry in _devices.entries) {
       final known = entry.value;
-      final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
-          mac != _normalizedMac(known.macAddress);
+      final knownMac = _normalizedMac(known.macAddress);
+      final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
       if (!conflict &&
           !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
           !(DeviceIdentityMatcher.hasStrongIdentity(known) &&
@@ -569,8 +575,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void _merge(CameraDevice incoming) {
     final matchedKey = _matchingKey(incoming);
-    final key = matchedKey ?? (incoming.macAddress.isNotEmpty
-        ? incoming.macAddress : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
+    final normalizedMac = _normalizedMac(incoming.macAddress);
+    final key = matchedKey ?? (normalizedMac.isNotEmpty
+        ? normalizedMac : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
     if (key.isEmpty) return;
     if (_isScanning && incoming.discoverySources.any((source) =>
         source == 'ONVIF WS-Discovery' || source == 'Project UDP 9988' ||
