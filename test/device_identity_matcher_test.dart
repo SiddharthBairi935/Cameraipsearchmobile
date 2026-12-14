@@ -34,6 +34,30 @@ void main() {
       expect(DeviceIdentityMatcher.hasStrongIdentity(malformed), isFalse);
     });
 
+    test('rejects zero, broadcast and multicast MAC addresses', () {
+      for (final mac in [
+        '00:00:00:00:00:00',
+        'FF:FF:FF:FF:FF:FF',
+        '01:00:5E:00:00:01',
+      ]) {
+        final device = CameraDevice(
+          id: 'invalid',
+          ipAddress: '192.168.1.10',
+          macAddress: mac,
+        );
+        expect(DeviceIdentityMatcher.hasStrongIdentity(device), isFalse);
+      }
+    });
+
+    test('accepts locally administered unicast MAC addresses', () {
+      const device = CameraDevice(
+        id: 'local',
+        ipAddress: '192.168.1.10',
+        macAddress: '02:11:22:33:44:55',
+      );
+      expect(DeviceIdentityMatcher.hasStrongIdentity(device), isTrue);
+    });
+
     test('requires serial number and known manufacturer together', () {
       const expected = CameraDevice(id: 'a', ipAddress: '192.168.1.10', serialNumber: 'SERIAL-1', manufacturer: 'Acme');
       const observed = CameraDevice(id: 'b', ipAddress: '192.168.1.99', serialNumber: 'SERIAL-1', manufacturer: 'ACME');
