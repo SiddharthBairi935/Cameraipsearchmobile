@@ -6,6 +6,13 @@ import 'package:camera_ip_search_mobile/services/device_discovery_service.dart';
 import 'package:camera_ip_search_mobile/services/tcp_port_probe.dart';
 
 void main() {
+  group('Subnet scan progress formatting', () {
+    test('candidate count is numeric for empty and populated results', () {
+      expect(formatSubnetCandidateCount(<String>{}), '0');
+      expect(formatSubnetCandidateCount({'192.168.1.20', '192.168.1.21'}), '2');
+    });
+  });
+
   group('Live-only discovery session', () {
     test('manual candidates are held in memory and stop clears every result', () async {
       final service = DeviceDiscoveryService();
