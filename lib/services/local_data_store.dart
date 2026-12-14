@@ -137,6 +137,13 @@ class LocalDataStore {
         existing.ipAddress.trim() != incoming.ipAddress.trim()) {
       return false;
     }
+    final existingInterface = existing.interfaceName.trim();
+    final incomingInterface = incoming.interfaceName.trim();
+    if (existingInterface.isNotEmpty &&
+        incomingInterface.isNotEmpty &&
+        existingInterface != incomingInterface) {
+      return false;
+    }
     return !_hasStableIdentity(existing) || !_hasStableIdentity(incoming);
   }
 
