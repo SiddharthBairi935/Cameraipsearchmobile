@@ -110,6 +110,26 @@ void main() {
       expect(merged.single.userLabel, 'Front gate');
     });
 
+    test('does not treat an unknown ONVIF manufacturer as a strong identity', () async {
+      const weak = CameraDevice(
+        id: '192.168.1.30',
+        ipAddress: '192.168.1.30',
+        manufacturer: 'ONVIF device (manufacturer unknown)',
+        serialNumber: 'SERIAL-X',
+      );
+      const confirmed = CameraDevice(
+        id: '00:11:22:33:44:77',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:77',
+        manufacturer: 'CP PLUS',
+        serialNumber: 'SERIAL-X',
+      );
+      await store.mergeInventory([weak]);
+      final merged = await store.mergeInventory([confirmed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.macAddress, '00:11:22:33:44:77');
+    });
+
     test('does not merge two different strong camera identities by IP alone', () async {
       const first = CameraDevice(
         id: 'camera-a',
