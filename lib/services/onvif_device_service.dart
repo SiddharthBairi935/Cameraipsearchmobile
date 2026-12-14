@@ -116,8 +116,16 @@ class OnvifDeviceService {
       final dhcpDns = _firstElement(dns, 'DNSFromDHCP');
       final manualDnsAddress = manualDns == null ? '' : _text(manualDns, 'IPv4Address');
       final dhcpDnsAddress = dhcpDns == null ? '' : _text(dhcpDns, 'IPv4Address');
-      final dnsAddress = manualDnsAddress.isNotEmpty ? manualDnsAddress : dhcpDnsAddress;
-      if (dnsAddress.isNotEmpty) {
+      final mode = _text(dns, 'FromDHCP').trim().toLowerCase();
+      final bool? useDhcp = mode == 'true' || mode == '1'
+          ? true
+          : mode == 'false' || mode == '0' ? false : null;
+      final dnsAddress = useDhcp == true
+          ? dhcpDnsAddress
+          : useDhcp == false
+              ? manualDnsAddress
+              : (manualDnsAddress.isNotEmpty ? manualDnsAddress : dhcpDnsAddress);
+      if (useDhcp != null || manualDnsAddress.isNotEmpty || dhcpDnsAddress.isNotEmpty) {
         updated = updated.copyWith(
           ipv4DnsServer: dnsAddress,
           discoverySources: _append(updated.discoverySources, 'ONVIF GetDNS'),
