@@ -36,6 +36,26 @@ void main() {
       expect(restored.reachabilityStatus, 'Not checked');
     });
 
+    test('does not merge weak inventory records from different interfaces at the same IP', () async {
+      const ethernet = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'eth0',
+        discoverySources: ['ONVIF WS-Discovery'],
+      );
+      const wifi = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'wlan0',
+        discoverySources: ['ONVIF WS-Discovery'],
+      );
+
+      final merged = await store.mergeInventory([ethernet, wifi]);
+      expect(merged, hasLength(2));
+      expect(merged.map((device) => device.interfaceName).toSet(),
+          {'eth0', 'wlan0'});
+    });
+
     test('clears address-bound service and reachability data after an IP change', () async {
       const saved = CameraDevice(
         id: 'camera-a',
