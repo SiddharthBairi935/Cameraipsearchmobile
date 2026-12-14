@@ -133,6 +133,116 @@ class LocalDataStore {
     return !_hasStableIdentity(existing) || !_hasStableIdentity(incoming);
   }
 
+  bool _knownValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    return normalized.isNotEmpty &&
+        normalized != 'n/a' &&
+        !normalized.contains('unknown') &&
+        !normalized.contains('unverified');
+  }
+
+  CameraDevice _mergeSavedDevice(CameraDevice? previous, CameraDevice incoming) {
+    if (previous == null) {
+      return incoming.copyWith(
+        networkInterfaceToken: '',
+        onvifEndpoint: _safeEndpoint(incoming.onvifEndpoint),
+        deviceServiceUrl: _safeEndpoint(incoming.deviceServiceUrl),
+      );
+    }
+
+    final networkUpdated =
+        incoming.discoverySources.contains('ONVIF GetNetworkInterfaces');
+    final dnsUpdated = incoming.discoverySources.contains('ONVIF GetDNS');
+    final addressChanged =
+        !incoming.isCandidate && previous.ipAddress != incoming.ipAddress;
+    final clearOldNetwork = addressChanged && !networkUpdated;
+    final knownManufacturer = _knownValue(incoming.manufacturer);
+    final knownModel = _knownValue(incoming.model);
+    final knownHardware = _knownValue(incoming.hardwareId);
+    final knownSerial = _serialIdentity(incoming).isNotEmpty;
+    final incomingMac = _normalizedMac(incoming.macAddress).isNotEmpty;
+
+    return incoming.copyWith(
+      id: incoming.id.isNotEmpty ? incoming.id : previous.id,
+      userLabel: incoming.userLabel.isNotEmpty
+          ? incoming.userLabel
+          : previous.userLabel,
+      ipAddress: incoming.isCandidate ? previous.ipAddress : incoming.ipAddress,
+      macAddress: incomingMac ? incoming.macAddress : previous.macAddress,
+      manufacturer: knownManufacturer ? incoming.manufacturer : previous.manufacturer,
+      model: knownModel ? incoming.model : previous.model,
+      firmwareVersion: incoming.firmwareVersion.isNotEmpty
+          ? incoming.firmwareVersion
+          : previous.firmwareVersion,
+      hardwareId: knownHardware ? incoming.hardwareId : previous.hardwareId,
+      serialNumber: knownSerial ? incoming.serialNumber : previous.serialNumber,
+      activationState: _knownValue(incoming.activationState)
+          ? incoming.activationState
+          : previous.activationState,
+      discoverySources: {...previous.discoverySources, ...incoming.discoverySources}.toList(),
+      capabilities: incoming.discoverySources.contains('ONVIF GetCapabilities')
+          ? incoming.capabilities
+          : {...previous.capabilities, ...incoming.capabilities}.toList(),
+      interfaceName: networkUpdated
+          ? incoming.interfaceName
+          : incoming.interfaceName.isNotEmpty
+              ? incoming.interfaceName
+              : previous.interfaceName,
+      onvifEndpoint: _safeEndpoint(incoming.onvifEndpoint.isNotEmpty
+          ? incoming.onvifEndpoint
+          : previous.onvifEndpoint),
+      deviceServiceUrl: _safeEndpoint(incoming.deviceServiceUrl.isNotEmpty
+          ? incoming.deviceServiceUrl
+          : previous.deviceServiceUrl),
+      networkSummary: networkUpdated
+          ? incoming.networkSummary
+          : incoming.networkSummary.isNotEmpty
+              ? incoming.networkSummary
+              : previous.networkSummary,
+      ipv4Address: networkUpdated || clearOldNetwork
+          ? incoming.ipv4Address
+          : incoming.ipv4Address.isNotEmpty
+              ? incoming.ipv4Address
+              : previous.ipv4Address,
+      ipv4SubnetMask: networkUpdated || clearOldNetwork
+          ? incoming.ipv4SubnetMask
+          : incoming.ipv4SubnetMask.isNotEmpty
+              ? incoming.ipv4SubnetMask
+              : previous.ipv4SubnetMask,
+      ipv4Gateway: networkUpdated || clearOldNetwork
+          ? incoming.ipv4Gateway
+          : incoming.ipv4Gateway.isNotEmpty
+              ? incoming.ipv4Gateway
+              : previous.ipv4Gateway,
+      ipv4DnsServer: dnsUpdated
+          ? incoming.ipv4DnsServer
+          : incoming.ipv4DnsServer.isNotEmpty
+              ? incoming.ipv4DnsServer
+              : previous.ipv4DnsServer,
+      ipv4DhcpEnabled: networkUpdated || clearOldNetwork
+          ? incoming.ipv4DhcpEnabled
+          : incoming.ipv4ConfigurationKnown
+              ? incoming.ipv4DhcpEnabled
+              : previous.ipv4DhcpEnabled,
+      ipv4ConfigurationKnown: networkUpdated || clearOldNetwork
+          ? incoming.ipv4ConfigurationKnown
+          : incoming.ipv4ConfigurationKnown || previous.ipv4ConfigurationKnown,
+      openPorts: {...previous.openPorts, ...incoming.openPorts}.toList()..sort(),
+      lastSeen: incoming.lastSeen ?? previous.lastSeen,
+      reachabilityStatus: incoming.reachabilityStatus != 'Not checked'
+          ? incoming.reachabilityStatus
+          : previous.reachabilityStatus,
+      reachabilityCheckedAt: incoming.reachabilityCheckedAt.isNotEmpty
+          ? incoming.reachabilityCheckedAt
+          : previous.reachabilityCheckedAt,
+      lastSuccessfulResponseAt: incoming.lastSuccessfulResponseAt.isNotEmpty
+          ? incoming.lastSuccessfulResponseAt
+          : previous.lastSuccessfulResponseAt,
+      isCandidate: incoming.isCandidate && previous.isCandidate,
+      networkInterfaceToken: '',
+    );
+  }
+
   Future<List<CameraDevice>> loadInventory() async {
     await _writeQueue;
     return _loadInventoryFromDisk();
@@ -188,30 +298,7 @@ class LocalDataStore {
           }
         }
         final previous = matchedKey == null ? null : merged.remove(matchedKey);
-        final incomingMac = _normalizedMac(device.macAddress).isNotEmpty;
-        final incomingSerial = _serialIdentity(device).isNotEmpty;
-        final incomingManufacturerKnown =
-            device.manufacturer.trim().isNotEmpty &&
-            !device.manufacturer.toLowerCase().contains('unknown') &&
-            !device.manufacturer.toLowerCase().contains('unverified');
-        final mergedDevice = device.copyWith(
-          userLabel: device.userLabel.isNotEmpty
-              ? device.userLabel
-              : previous?.userLabel ?? '',
-          macAddress: incomingMac ? device.macAddress : previous?.macAddress ?? device.macAddress,
-          serialNumber: incomingSerial ? device.serialNumber : previous?.serialNumber ?? device.serialNumber,
-          manufacturer: incomingManufacturerKnown
-              ? device.manufacturer
-              : previous?.manufacturer ?? device.manufacturer,
-          networkInterfaceToken: '',
-          onvifEndpoint: _safeEndpoint(device.onvifEndpoint.isNotEmpty
-              ? device.onvifEndpoint
-              : previous?.onvifEndpoint ?? ''),
-          deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl.isNotEmpty
-              ? device.deviceServiceUrl
-              : previous?.deviceServiceUrl ?? ''),
-          isCandidate: device.isCandidate && (previous?.isCandidate ?? true),
-        );
+        final mergedDevice = _mergeSavedDevice(previous, device);
         merged[_identity(mergedDevice)] = mergedDevice;
       }
       final devices = merged.values.toList(growable: false);
