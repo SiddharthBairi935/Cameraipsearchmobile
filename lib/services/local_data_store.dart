@@ -113,6 +113,9 @@ class LocalDataStore {
       _serialIdentity(device).isNotEmpty;
 
   bool _canMerge(CameraDevice existing, CameraDevice incoming) {
+    if (DeviceIdentityMatcher.hasConflictingSerialIdentity(existing, incoming)) {
+      return false;
+    }
     final existingMac = _normalizedMac(existing.macAddress);
     final incomingMac = _normalizedMac(incoming.macAddress);
     final existingSerial = _serialIdentity(existing);
