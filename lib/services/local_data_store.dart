@@ -107,10 +107,6 @@ class LocalDataStore {
       _normalizedMac(device.macAddress).isNotEmpty ||
       _serialIdentity(device).isNotEmpty;
 
-  bool _hasStableIdentity(CameraDevice device) =>
-      _normalizedMac(device.macAddress).isNotEmpty ||
-      _serialIdentity(device).isNotEmpty;
-
   bool _canMerge(CameraDevice existing, CameraDevice incoming) {
     final existingMac = _normalizedMac(existing.macAddress);
     final incomingMac = _normalizedMac(incoming.macAddress);
