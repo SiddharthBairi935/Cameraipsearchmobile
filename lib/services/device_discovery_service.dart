@@ -528,11 +528,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
   String _storageKeyFor(CameraDevice device, {String? matchedKey}) {
     if (matchedKey != null) return matchedKey;
     final mac = _normalizedMac(device.macAddress);
+    final ip = device.ipAddress.trim();
+    final interfaceName = device.interfaceName.trim();
+    final ipKey = ip.isNotEmpty && interfaceName.isNotEmpty
+        ? 'interface:$interfaceName|$ip'
+        : ip;
     final baseKey = mac.isNotEmpty
         ? mac
-        : (device.ipAddress.isNotEmpty
-            ? device.ipAddress
-            : device.onvifEndpoint);
+        : (ipKey.isNotEmpty ? ipKey : device.onvifEndpoint);
     if (baseKey.isEmpty || !_devices.containsKey(baseKey)) return baseKey;
 
     // A null match can be intentional when serial/vendor evidence conflicts.
@@ -588,7 +591,13 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final known = entry.value;
       final knownMac = _normalizedMac(known.macAddress);
       final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
-      if (!conflict &&
+      final knownInterface = known.interfaceName.trim();
+      final observedInterface = observation.interfaceName.trim();
+      final sameInterface = knownInterface.isEmpty ||
+          observedInterface.isEmpty ||
+          knownInterface == observedInterface;
+      if (sameInterface &&
+          !conflict &&
           !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
           !(DeviceIdentityMatcher.hasStrongIdentity(known) &&
               DeviceIdentityMatcher.hasStrongIdentity(observation)) &&
@@ -826,9 +835,16 @@ class DeviceDiscoveryService extends ChangeNotifier {
     ));
   }
 
+  String _subnetHostKey(String interfaceName, String sourceAddress, String address) =>
+      '${interfaceName.trim()}|${sourceAddress.trim()}|${InternetAddress(address).address}';
+
   @visibleForTesting
-  bool registerSubnetHostForScan(String address) =>
-      _scannedSubnetHosts.add(InternetAddress(address).address);
+  bool registerSubnetHostForScan(
+    String address, {
+    String interfaceName = '',
+    String sourceAddress = '',
+  }) =>
+      _scannedSubnetHosts.add(_subnetHostKey(interfaceName, sourceAddress, address));
 
   Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {
     String interfaceName = '',
@@ -908,7 +924,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final address = InternetAddress.fromRawAddress(Uint8List.fromList([
         (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
       ]));
-      if (!_scannedSubnetHosts.add(address.address)) {
+      final hostKey = _subnetHostKey(interfaceName, localAddress.address, address.address);
+      if (!_scannedSubnetHosts.add(hostKey)) {
         duplicateHostsSkipped++;
         continue;
       }
@@ -947,7 +964,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
                     timeout: const Duration(milliseconds: 350),
                   );
             if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
-              candidateAddresses.add(address.address);
+              candidateAddresses.add(hostKey);
               _merge(CameraDevice(
                 id: address.address,
                 ipAddress: address.address,
