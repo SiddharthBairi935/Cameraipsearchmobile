@@ -48,6 +48,45 @@ void main() {
     });
 
 
+    test('ignores malformed saved MAC text when correlating a confirmed camera', () {
+      final service = DeviceDiscoveryService();
+      const previous = CameraDevice(
+        id: 'camera-old',
+        ipAddress: '192.168.1.20',
+        macAddress: 'bad00:11:22:33:44:55',
+        onvifEndpoint: 'urn:uuid:camera-identity',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-1',
+      );
+      const refreshed = CameraDevice(
+        id: 'camera-new',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:55',
+        onvifEndpoint: 'urn:uuid:camera-identity',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-1',
+        discoverySources: ['ONVIF GetDeviceInformation'],
+      );
+      service.mergeObservedDeviceForTesting(previous);
+      service.mergeObservedDeviceForTesting(refreshed);
+      expect(service.devices, hasLength(1));
+      expect(service.devices.single.ipAddress, '192.168.1.30');
+      service.dispose();
+    });
+
+    test('updates reachability using the same key used by live discovery', () {
+      final service = DeviceDiscoveryService();
+      const device = CameraDevice(
+        id: 'custom-camera-id',
+        ipAddress: '192.168.1.44',
+        discoverySources: ['ONVIF WS-Discovery'],
+      );
+      service.mergeObservedDeviceForTesting(device);
+      service.updateReachability(device, 'Reachable');
+      expect(service.devices.single.reachabilityStatus, 'Reachable');
+      service.dispose();
+    });
+
     test('clears stale network profile when a verified camera reappears at a new IP', () {
       final service = DeviceDiscoveryService();
       const previous = CameraDevice(
