@@ -582,31 +582,66 @@ class DeviceDiscoveryService extends ChangeNotifier {
           incoming.discoverySources.any((s) => s == 'ONVIF WS-Discovery' ||
               s == 'ONVIF GetDeviceInformation' || s == 'Project UDP 9988');
       final networkRefreshed = incoming.discoverySources.contains('ONVIF GetNetworkInterfaces');
+      final dnsRefreshed = incoming.discoverySources.contains('ONVIF GetDNS');
       final capsRefreshed = incoming.discoverySources.contains('ONVIF GetCapabilities');
+      final addressChanged = verified && incoming.ipAddress.isNotEmpty &&
+          incoming.ipAddress != existing.ipAddress;
+      final clearOldNetwork = addressChanged && !networkRefreshed;
       _devices[key] = existing.copyWith(
         id: key,
         userLabel: existing.userLabel.isNotEmpty ? existing.userLabel : incoming.userLabel,
         ipAddress: verified && incoming.ipAddress.isNotEmpty ? incoming.ipAddress : existing.ipAddress,
-        macAddress: existing.macAddress.isEmpty ? incoming.macAddress : existing.macAddress,
+        macAddress: DeviceIdentityMatcher.normalizeMac(existing.macAddress).isEmpty &&
+                DeviceIdentityMatcher.normalizeMac(incoming.macAddress).isNotEmpty
+            ? incoming.macAddress
+            : existing.macAddress,
         manufacturer: !_known(existing.manufacturer) && _known(incoming.manufacturer) ? incoming.manufacturer : existing.manufacturer,
         model: !_known(existing.model) && _known(incoming.model) ? incoming.model : existing.model,
         firmwareVersion: verified && incoming.firmwareVersion.isNotEmpty ? incoming.firmwareVersion : existing.firmwareVersion,
-        hardwareId: existing.hardwareId.isEmpty ? incoming.hardwareId : existing.hardwareId,
-        serialNumber: existing.serialNumber.isEmpty ? incoming.serialNumber : existing.serialNumber,
+        hardwareId: !_known(existing.hardwareId) && _known(incoming.hardwareId)
+            ? incoming.hardwareId
+            : existing.hardwareId,
+        serialNumber: !_known(existing.serialNumber) && _known(incoming.serialNumber)
+            ? incoming.serialNumber
+            : existing.serialNumber,
         activationState: verified && _known(incoming.activationState) ? incoming.activationState : existing.activationState,
         discoverySources: {...existing.discoverySources, ...incoming.discoverySources}.toList(),
         capabilities: capsRefreshed ? incoming.capabilities : {...existing.capabilities, ...incoming.capabilities}.toList(),
-        interfaceName: verified && incoming.interfaceName.isNotEmpty ? incoming.interfaceName : existing.interfaceName,
+        interfaceName: networkRefreshed || clearOldNetwork
+            ? incoming.interfaceName
+            : verified && incoming.interfaceName.isNotEmpty
+                ? incoming.interfaceName
+                : existing.interfaceName,
         onvifEndpoint: verified && incoming.onvifEndpoint.isNotEmpty ? incoming.onvifEndpoint : existing.onvifEndpoint,
         deviceServiceUrl: verified && incoming.deviceServiceUrl.isNotEmpty ? incoming.deviceServiceUrl : existing.deviceServiceUrl,
-        networkSummary: networkRefreshed ? incoming.networkSummary : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
-        networkInterfaceToken: networkRefreshed ? incoming.networkInterfaceToken : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
-        ipv4Address: networkRefreshed ? incoming.ipv4Address : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
-        ipv4SubnetMask: networkRefreshed ? incoming.ipv4SubnetMask : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
-        ipv4Gateway: networkRefreshed ? incoming.ipv4Gateway : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
-        ipv4DnsServer: incoming.discoverySources.contains('ONVIF GetDNS') ? incoming.ipv4DnsServer : (existing.ipv4DnsServer.isEmpty ? incoming.ipv4DnsServer : existing.ipv4DnsServer),
-        ipv4DhcpEnabled: networkRefreshed ? incoming.ipv4DhcpEnabled : existing.ipv4DhcpEnabled,
-        ipv4ConfigurationKnown: networkRefreshed ? incoming.ipv4ConfigurationKnown : existing.ipv4ConfigurationKnown,
+        networkSummary: networkRefreshed || clearOldNetwork
+            ? incoming.networkSummary
+            : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
+        networkInterfaceToken: networkRefreshed || clearOldNetwork
+            ? incoming.networkInterfaceToken
+            : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
+        ipv4Address: networkRefreshed || clearOldNetwork
+            ? incoming.ipv4Address
+            : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
+        ipv4SubnetMask: networkRefreshed || clearOldNetwork
+            ? incoming.ipv4SubnetMask
+            : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
+        ipv4Gateway: networkRefreshed || clearOldNetwork
+            ? incoming.ipv4Gateway
+            : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
+        ipv4DnsServer: dnsRefreshed
+            ? incoming.ipv4DnsServer
+            : networkRefreshed || clearOldNetwork
+                ? ''
+                : (existing.ipv4DnsServer.isEmpty ? incoming.ipv4DnsServer : existing.ipv4DnsServer),
+        ipv4DhcpEnabled: networkRefreshed || clearOldNetwork
+            ? incoming.ipv4DhcpEnabled
+            : existing.ipv4DhcpEnabled,
+        ipv4ConfigurationKnown: networkRefreshed
+            ? incoming.ipv4ConfigurationKnown
+            : clearOldNetwork
+                ? false
+                : existing.ipv4ConfigurationKnown,
         isCandidate: verified ? false : existing.isCandidate,
         openPorts: {...existing.openPorts, ...incoming.openPorts}.toList()..sort(),
         lastSeen: incoming.lastSeen ?? DateTime.now(),
