@@ -16,7 +16,7 @@ The desktop app is C++20 / Qt 6 and the mobile app is a separate Flutter/Dart im
 - SSDP/UPnP M-SEARCH parsing with bounded response size, sender-IP binding, and no fetching of untrusted LOCATION URLs.
 - Evidence-based device classification (Camera, NVR, Router, Switch, Printer, Computer, Unknown) with confidence labels.
 - Selectable active IPv4 interfaces, subnet scanning, TCP reachability checks, progress and cancellation.
-- Full scan for subnets up to 4,096 hosts; a 256-address window around the selected interface for larger subnets.
+- Primary Discover performs a fast-only TCP sweep of up to 512 hosts per active IPv4 interface. The explicit selected-subnet scan adds the deep port set and uses a 512-host window; TCP-only results remain unverified candidates.
 - ONVIF device-information, capabilities, service inventory, network-interface and DNS reads, including HTTP Basic/Digest challenge handling and WS-Security UsernameToken PasswordDigest retry.
 - Local app-private JSON saved inventory and bounded operation history, search and filters, CSV export and diagnostics. Live observations remain session-only; inventory/history writes are serialized, discovery-driven inventory saves are debounced, and session-scoped interface tokens are not restored. Backup/restore is not implemented.
 - Camera initialization opens the camera setup page in an in-app WebView, then runs fresh discovery and matches the same camera by stable identity evidence. Top-level navigation is restricted to the selected camera host; self-signed camera TLS requires explicit one-time approval. Embedded subresource requests are not fully sandboxed by the current Flutter WebView plugin.
@@ -77,7 +77,7 @@ The desktop PR #15 security workflow introduced CodeQL and dependency-review gat
 
 ## Validation status
 
-Automated Flutter analysis/tests and Android debug builds are CI-validated on the exact commit shown in the Actions run. Green CI is not proof of camera interoperability. Physical Android/iOS discovery, iOS multicast entitlement, real-camera ONVIF behavior, secure-vault backup/reinstall behavior, network-changing operations, signing and release certification remain separate gates.
+Automated Flutter analysis/tests, Android debug builds and iOS no-code-sign builds are CI-validated on the exact commit shown in the Actions run. Green CI is not proof of camera interoperability. Physical Android/iOS discovery, iOS multicast entitlement, real-camera ONVIF behavior, secure-vault backup/reinstall behavior, network-changing operations, signing and release certification remain separate gates.
 
 See [desktop-to-mobile parity](docs/desktop-main-parity.md), [security review](docs/security-and-privacy-review.md), and [mobile release engineering](docs/release-engineering-mobile.md).
 
