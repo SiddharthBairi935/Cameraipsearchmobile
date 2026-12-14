@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 
 import '../models/camera_device.dart';
+import 'device_identity_matcher.dart';
 import 'onvif_device_service.dart';
 import 'onvif_probe_builder.dart';
 import 'ssdp_discovery_parser.dart';
@@ -76,14 +77,25 @@ class DeviceDiscoveryService extends ChangeNotifier {
   bool get isScanning => _isScanning;
   String get status => _status;
 
+  @visibleForTesting
+  void mergeObservedDeviceForTesting(CameraDevice device) => _merge(device);
+
   void updateDevice(CameraDevice device, {DateTime? observedAt}) {
     if (_disposed) return;
     device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
     final matched = _matchingKey(device);
-    final key = matched ?? (device.macAddress.isNotEmpty ? device.macAddress : device.id);
+    final key = _storageKeyFor(device, matchedKey: matched);
     if (key.isEmpty) return;
-    if (matched != null && matched != key) _devices.remove(matched);
-    _devices[key] = device;
+    final existing = _devices[matched ?? key];
+    _devices.remove(matched);
+    _devices[key] = existing == null
+        ? device.copyWith(id: key)
+        : existing.copyWith(
+            id: key,
+            userLabel: device.userLabel,
+            discoverySources: {...existing.discoverySources, ...device.discoverySources}.toList(),
+            lastSeen: observedAt ?? device.lastSeen ?? existing.lastSeen,
+          );
     notifyListeners();
   }
 
@@ -91,7 +103,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void updateReachability(CameraDevice device, String result) {
     if (_disposed) return;
-    final key = device.macAddress.isNotEmpty ? device.macAddress : device.ipAddress;
+    final key = _matchingKey(device);
+    if (key == null) return;
     final existing = _devices[key];
     if (existing != null) {
       _devices[key] = existing.copyWith(reachabilityStatus: result);
@@ -426,8 +439,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       }
       if (device['activated'] != null && device['activated'] is! bool) return null;
       if (device['dhcp'] != null && device['dhcp'] is! bool) return null;
-      final rawMac = (device['mac'] as String? ?? '').trim().toUpperCase().replaceAll('-', ':');
-      final mac = RegExp(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$').hasMatch(rawMac) ? rawMac : '';
+      final mac = DeviceIdentityMatcher.formatMac(device['mac'] as String? ?? '');
       final advertisedIp = InternetAddress.tryParse(device['ipv4'] as String? ?? '');
       final usableAdvertised = advertisedIp != null && advertisedIp.type == InternetAddressType.IPv4 &&
           !advertisedIp.isLoopback && !advertisedIp.isMulticast &&
@@ -510,38 +522,79 @@ class DeviceDiscoveryService extends ChangeNotifier {
     return null;
   }
 
-  String _normalizedMac(String value) => value.trim().toUpperCase().replaceAll('-', ':');
+  String _normalizedMac(String value) => DeviceIdentityMatcher.normalizeMac(value);
+
+  String _storageKeyFor(CameraDevice device, {String? matchedKey}) {
+    if (matchedKey != null) return matchedKey;
+    final mac = _normalizedMac(device.macAddress);
+    final baseKey = mac.isNotEmpty
+        ? mac
+        : (device.ipAddress.isNotEmpty
+            ? device.ipAddress
+            : device.onvifEndpoint);
+    if (baseKey.isEmpty || !_devices.containsKey(baseKey)) return baseKey;
+
+    // A null match can be intentional when serial/vendor evidence conflicts.
+    // Never reuse an occupied MAC/IP key after that decision.
+    final discriminator = [
+      mac,
+      device.manufacturer.trim().toLowerCase(),
+      device.serialNumber.trim().toLowerCase(),
+      device.onvifEndpoint.trim().toLowerCase(),
+      device.ipAddress.trim(),
+    ].join('|');
+    var uniqueKey = 'identity:$discriminator';
+    var suffix = 1;
+    while (_devices.containsKey(uniqueKey)) {
+      uniqueKey = 'identity:$discriminator:$suffix';
+      suffix++;
+    }
+    return uniqueKey;
+  }
 
   String? _matchingKey(CameraDevice observation) {
     final mac = _normalizedMac(observation.macAddress);
     if (mac.isNotEmpty) {
       for (final entry in _devices.entries) {
-        if (_normalizedMac(entry.value.macAddress) == mac) return entry.key;
+        if (_normalizedMac(entry.value.macAddress) == mac &&
+            !DeviceIdentityMatcher.hasConflictingSerialIdentity(entry.value, observation)) {
+          return entry.key;
+        }
       }
     }
     if (observation.onvifEndpoint.isNotEmpty) {
       for (final entry in _devices.entries) {
         final known = entry.value;
-        final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
-            mac != _normalizedMac(known.macAddress);
-        if (!conflict && known.onvifEndpoint.toLowerCase() == observation.onvifEndpoint.toLowerCase()) { return entry.key; }
+        final knownMac = _normalizedMac(known.macAddress);
+        final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
+        if (!conflict &&
+            !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
+            known.onvifEndpoint.toLowerCase() == observation.onvifEndpoint.toLowerCase()) {
+          return entry.key;
+        }
       }
     }
-    if (observation.serialNumber.isNotEmpty && _known(observation.manufacturer)) {
+    if (_known(observation.serialNumber) && _known(observation.manufacturer)) {
       for (final entry in _devices.entries) {
         final known = entry.value;
-        final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
-            mac != _normalizedMac(known.macAddress);
-        if (!conflict && known.serialNumber.toLowerCase() == observation.serialNumber.toLowerCase() &&
+        final knownMac = _normalizedMac(known.macAddress);
+        final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
+        if (!conflict && _known(known.serialNumber) && known.serialNumber.toLowerCase() == observation.serialNumber.toLowerCase() &&
             known.manufacturer.toLowerCase() == observation.manufacturer.toLowerCase()) { return entry.key; }
       }
     }
     for (final entry in _devices.entries) {
       final known = entry.value;
-      final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
-          mac != _normalizedMac(known.macAddress);
-      if (!conflict && observation.ipAddress.isNotEmpty &&
-          known.ipAddress == observation.ipAddress) { return entry.key; }
+      final knownMac = _normalizedMac(known.macAddress);
+      final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
+      if (!conflict &&
+          !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
+          !(DeviceIdentityMatcher.hasStrongIdentity(known) &&
+              DeviceIdentityMatcher.hasStrongIdentity(observation)) &&
+          observation.ipAddress.isNotEmpty &&
+          known.ipAddress == observation.ipAddress) {
+        return entry.key;
+      }
     }
     return null;
   }
@@ -553,8 +606,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void _merge(CameraDevice incoming) {
     final matchedKey = _matchingKey(incoming);
-    final key = matchedKey ?? (incoming.macAddress.isNotEmpty
-        ? incoming.macAddress : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
+    final key = _storageKeyFor(incoming, matchedKey: matchedKey);
     if (key.isEmpty) return;
     if (_isScanning && incoming.discoverySources.any((source) =>
         source == 'ONVIF WS-Discovery' || source == 'Project UDP 9988' ||
@@ -563,37 +615,86 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     final existing = matchedKey == null ? null : _devices.remove(matchedKey);
     if (existing == null) {
-      _devices[key] = incoming;
+      _devices[key] = incoming.copyWith(id: key);
     } else {
       final verified = !incoming.isCandidate &&
           incoming.discoverySources.any((s) => s == 'ONVIF WS-Discovery' ||
               s == 'ONVIF GetDeviceInformation' || s == 'Project UDP 9988');
       final networkRefreshed = incoming.discoverySources.contains('ONVIF GetNetworkInterfaces');
+      final dnsRefreshed = incoming.discoverySources.contains('ONVIF GetDNS');
       final capsRefreshed = incoming.discoverySources.contains('ONVIF GetCapabilities');
+      final addressChanged = verified && incoming.ipAddress.isNotEmpty &&
+          incoming.ipAddress != existing.ipAddress;
+      final clearOldNetwork = addressChanged && !networkRefreshed;
       _devices[key] = existing.copyWith(
         id: key,
         userLabel: existing.userLabel.isNotEmpty ? existing.userLabel : incoming.userLabel,
         ipAddress: verified && incoming.ipAddress.isNotEmpty ? incoming.ipAddress : existing.ipAddress,
-        macAddress: existing.macAddress.isEmpty ? incoming.macAddress : existing.macAddress,
+        macAddress: DeviceIdentityMatcher.normalizeMac(existing.macAddress).isEmpty &&
+                DeviceIdentityMatcher.normalizeMac(incoming.macAddress).isNotEmpty
+            ? incoming.macAddress
+            : existing.macAddress,
         manufacturer: !_known(existing.manufacturer) && _known(incoming.manufacturer) ? incoming.manufacturer : existing.manufacturer,
         model: !_known(existing.model) && _known(incoming.model) ? incoming.model : existing.model,
         firmwareVersion: verified && incoming.firmwareVersion.isNotEmpty ? incoming.firmwareVersion : existing.firmwareVersion,
-        hardwareId: existing.hardwareId.isEmpty ? incoming.hardwareId : existing.hardwareId,
-        serialNumber: existing.serialNumber.isEmpty ? incoming.serialNumber : existing.serialNumber,
+        hardwareId: !_known(existing.hardwareId) && _known(incoming.hardwareId)
+            ? incoming.hardwareId
+            : existing.hardwareId,
+        serialNumber: !_known(existing.serialNumber) && _known(incoming.serialNumber)
+            ? incoming.serialNumber
+            : existing.serialNumber,
         activationState: verified && _known(incoming.activationState) ? incoming.activationState : existing.activationState,
         discoverySources: {...existing.discoverySources, ...incoming.discoverySources}.toList(),
         capabilities: capsRefreshed ? incoming.capabilities : {...existing.capabilities, ...incoming.capabilities}.toList(),
-        interfaceName: verified && incoming.interfaceName.isNotEmpty ? incoming.interfaceName : existing.interfaceName,
+        interfaceName: networkRefreshed
+            ? incoming.interfaceName
+            : clearOldNetwork
+                ? ''
+                : verified && incoming.interfaceName.isNotEmpty
+                    ? incoming.interfaceName
+                    : existing.interfaceName,
         onvifEndpoint: verified && incoming.onvifEndpoint.isNotEmpty ? incoming.onvifEndpoint : existing.onvifEndpoint,
         deviceServiceUrl: verified && incoming.deviceServiceUrl.isNotEmpty ? incoming.deviceServiceUrl : existing.deviceServiceUrl,
-        networkSummary: networkRefreshed ? incoming.networkSummary : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
-        networkInterfaceToken: networkRefreshed ? incoming.networkInterfaceToken : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
-        ipv4Address: networkRefreshed ? incoming.ipv4Address : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
-        ipv4SubnetMask: networkRefreshed ? incoming.ipv4SubnetMask : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
-        ipv4Gateway: networkRefreshed ? incoming.ipv4Gateway : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
-        ipv4DnsServer: incoming.discoverySources.contains('ONVIF GetDNS') ? incoming.ipv4DnsServer : (existing.ipv4DnsServer.isEmpty ? incoming.ipv4DnsServer : existing.ipv4DnsServer),
-        ipv4DhcpEnabled: networkRefreshed ? incoming.ipv4DhcpEnabled : existing.ipv4DhcpEnabled,
-        ipv4ConfigurationKnown: networkRefreshed ? incoming.ipv4ConfigurationKnown : existing.ipv4ConfigurationKnown,
+        networkSummary: networkRefreshed
+            ? incoming.networkSummary
+            : clearOldNetwork
+                ? ''
+                : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
+        networkInterfaceToken: networkRefreshed
+            ? incoming.networkInterfaceToken
+            : clearOldNetwork
+                ? ''
+                : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
+        ipv4Address: networkRefreshed
+            ? incoming.ipv4Address
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
+        ipv4SubnetMask: networkRefreshed
+            ? incoming.ipv4SubnetMask
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
+        ipv4Gateway: networkRefreshed
+            ? incoming.ipv4Gateway
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
+        ipv4DnsServer: dnsRefreshed
+            ? incoming.ipv4DnsServer
+            : networkRefreshed || clearOldNetwork
+                ? ''
+                : (existing.ipv4DnsServer.isEmpty ? incoming.ipv4DnsServer : existing.ipv4DnsServer),
+        ipv4DhcpEnabled: networkRefreshed
+            ? incoming.ipv4DhcpEnabled
+            : clearOldNetwork
+                ? false
+                : existing.ipv4DhcpEnabled,
+        ipv4ConfigurationKnown: networkRefreshed
+            ? incoming.ipv4ConfigurationKnown
+            : clearOldNetwork
+                ? false
+                : existing.ipv4ConfigurationKnown,
         isCandidate: verified ? false : existing.isCandidate,
         openPorts: {...existing.openPorts, ...incoming.openPorts}.toList()..sort(),
         lastSeen: incoming.lastSeen ?? DateTime.now(),

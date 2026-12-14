@@ -17,6 +17,67 @@ CameraDevice device(int port, {bool dhcp = false}) => CameraDevice(
 );
 
 void main() {
+  test('blocks sensitive writes when the only MAC is an invalid placeholder', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    final subscription = server.listen((request) async {
+      requests++;
+      await utf8.decoder.bind(request).join();
+      request.response.statusCode = 500;
+      await request.response.close();
+    });
+    try {
+      final untrusted = CameraDevice(
+        id: '127.0.0.1',
+        ipAddress: '127.0.0.1',
+        deviceServiceUrl: 'http://127.0.0.1:${server.port}/onvif/device_service',
+        discoverySources: const ['ONVIF WS-Discovery'],
+        macAddress: '00:00:00:00:00:00',
+        networkInterfaceToken: 'if0',
+        ipv4ConfigurationKnown: true,
+      );
+      await expectLater(
+        OnvifDeviceService().setDhcp(untrusted, enabled: true),
+        throwsA(isA<OnvifException>()),
+      );
+      expect(requests, 0);
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+    }
+  });
+
+  test('does not trust a placeholder ONVIF manufacturer for serial identity', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    final subscription = server.listen((request) async {
+      requests++;
+      await utf8.decoder.bind(request).join();
+      request.response.statusCode = 500;
+      await request.response.close();
+    });
+    try {
+      final untrusted = CameraDevice(
+        id: '127.0.0.1',
+        ipAddress: '127.0.0.1',
+        deviceServiceUrl: 'http://127.0.0.1:${server.port}/onvif/device_service',
+        discoverySources: const ['ONVIF WS-Discovery'],
+        manufacturer: 'ONVIF device (manufacturer unknown)',
+        serialNumber: 'SERIAL-1',
+        networkInterfaceToken: 'if0',
+        ipv4ConfigurationKnown: true,
+      );
+      await expectLater(
+        OnvifDeviceService().setDhcp(untrusted, enabled: true),
+        throwsA(isA<OnvifException>()),
+      );
+      expect(requests, 0);
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+    }
+  });
+
   test('DHCP change is accepted only after interface read-back confirms it', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final subscription = server.listen((request) async {
@@ -145,7 +206,9 @@ void main() {
     OperationEvidence find(String label) => entries.singleWhere((e) => e.operation == label);
     expect(find('Read device information').status, OperationEvidenceStatus.deviceResponded);
     expect(find('Configure DHCP').status, OperationEvidenceStatus.authenticationNotVerified);
-    expect(find('Preview stream / RTSP URI').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
+    expect(find('Discover ONVIF stream URI').status, OperationEvidenceStatus.implementedNotTested);
+    expect(find('Manual RTSP playback').status, OperationEvidenceStatus.serviceNotReported);
+    expect(find('Factory reset').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
     expect(find('Firmware upgrade').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
     expect(find('NVR channel management').status, OperationEvidenceStatus.notImplemented);
   });

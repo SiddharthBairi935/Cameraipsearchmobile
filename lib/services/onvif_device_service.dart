@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
 import '../models/camera_device.dart';
+import 'device_identity_matcher.dart';
 import 'network_config_validator.dart';
 import 'onvif_wsse.dart';
 
@@ -219,10 +220,7 @@ class OnvifDeviceService {
         : streamUri.replace(userInfo: '');
   }
 
-  String _normalizeMac(String value) {
-    final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
-    return RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ? normalized : '';
-  }
+  String _normalizeMac(String value) => DeviceIdentityMatcher.normalizeMac(value);
 
   /// Revalidates the selected physical device before sensitive operations.
   /// Only a matching MAC, or serial number paired with a known manufacturer,
@@ -235,18 +233,23 @@ class OnvifDeviceService {
     final expectedSerial = device.serialNumber.trim();
     final expectedManufacturer = device.manufacturer.trim();
     final expectedMac = _normalizeMac(device.macAddress);
-    final knownManufacturer = expectedManufacturer.isNotEmpty &&
-        !const {'unknown', 'n/a', 'unverified'}.contains(expectedManufacturer.toLowerCase());
-    final canMatchSerial = expectedSerial.isNotEmpty && knownManufacturer;
+    final canMatchSerial = DeviceIdentityMatcher.hasStrongSerialIdentity(device);
     if (expectedMac.isEmpty && !canMatchSerial) {
       throw const OnvifException('Sensitive network changes are blocked because no stable MAC address or serial-number/manufacturer identity was recorded. Refresh device information first.');
     }
 
     final info = await _post(device, 'GetDeviceInformation');
+    final actualSerial = _text(info, 'SerialNumber').trim();
+    final actualManufacturer = _text(info, 'Manufacturer').trim();
+    final observedIdentity = device.copyWith(
+      serialNumber: actualSerial,
+      manufacturer: actualManufacturer,
+    );
+    if (DeviceIdentityMatcher.hasConflictingSerialIdentity(device, observedIdentity)) {
+      throw const OnvifException('The camera serial identity changed; refresh discovery before changing its network settings.');
+    }
     var matchedStrongIdentity = false;
     if (canMatchSerial) {
-      final actualSerial = _text(info, 'SerialNumber').trim();
-      final actualManufacturer = _text(info, 'Manufacturer').trim();
       if (actualSerial != expectedSerial ||
           actualManufacturer.isEmpty ||
           actualManufacturer.toLowerCase() != expectedManufacturer.toLowerCase()) {
@@ -254,7 +257,6 @@ class OnvifDeviceService {
       }
       matchedStrongIdentity = true;
     }
-
     if (expectedMac.isNotEmpty) {
       final network = await _post(device, 'GetNetworkInterfaces');
       final interfaces = network.descendants.whereType<XmlElement>()

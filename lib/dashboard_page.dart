@@ -724,6 +724,11 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     if (hasOnvif && device.deviceServiceUrl.isNotEmpty) {
       try {
         initialStreamUri = await onvifService.getStreamUri(device);
+        discovery.updateDevice(
+          device.copyWith(
+            discoverySources: {...device.discoverySources, 'ONVIF GetStreamUri'}.toList(),
+          ),
+        );
         final credentials = onvifService.sessionCredentialsFor(device);
         initialUsername = credentials?.username ?? '';
         initialPassword = credentials?.password ?? '';

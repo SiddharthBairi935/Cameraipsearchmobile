@@ -8,7 +8,7 @@ The mobile app uses native mobile navigation and local-first networking. Discove
 
 Mobile parity is tracked against the current desktop `main`, not a frozen historical PR. The PR #17 workspace redesign (compact inventory, consolidated Details / Configure / History inspector, and dark Oxita graphite/charcoal palette) remains the visual and workflow baseline; subsequent desktop-main capabilities are mapped in [desktop-to-mobile parity](docs/desktop-main-parity.md).
 
-The desktop app is C++20 / Qt 6 with local SQLite storage. The mobile app is a separate Flutter/Dart implementation; desktop Qt code and UI are not reused. The mobile layout follows native phone patterns while preserving the desktop workspace hierarchy.
+The desktop app is C++20 / Qt 6 and the mobile app is a separate Flutter/Dart implementation; desktop Qt code and UI are not reused. Both current applications store confirmed inventory and bounded operation history in app-private JSON files; neither currently provides application-managed backup/restore. The mobile layout follows native phone patterns while preserving the desktop workspace hierarchy.
 
 ## Implemented mobile capabilities
 
