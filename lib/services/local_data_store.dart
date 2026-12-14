@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/camera_device.dart';
 import '../models/operation_history_entry.dart';
+import 'device_identity_matcher.dart';
 import 'sensitive_data_redactor.dart';
 
 /// Private, local-only persistence for saved device inventory and operation history.
@@ -76,10 +77,8 @@ class LocalDataStore {
   }
 
   String _identity(CameraDevice device) {
-    final mac = device.macAddress
-        .replaceAll(RegExp(r'[^0-9a-fA-F]'), '')
-        .toLowerCase();
-    if (RegExp(r'^[0-9a-f]{12}$').hasMatch(mac)) {
+    final mac = DeviceIdentityMatcher.normalizeMac(device.macAddress).toLowerCase();
+    if (mac.isNotEmpty) {
       return 'mac:$mac';
     }
     final serial = device.serialNumber.trim().toLowerCase();
