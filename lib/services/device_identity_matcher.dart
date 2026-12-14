@@ -6,7 +6,16 @@ class DeviceIdentityMatcher {
   static String normalizeMac(String value) {
     final formatted = value.trim().toUpperCase();
     final accepted = RegExp(
-      r'^(?:[0-9A-F]{12}|(?:[0-9A-F]{2}:){5}[0-9A-F]{2}|(?:[0-9A-F]{2}-){5}[0-9A-F]{2}|[0-9A-F]{4}(?:\\.[0-9A-F]{4}){2})
+      r'^(?:[0-9A-F]{12}|(?:[0-9A-F]{2}:){5}[0-9A-F]{2}|(?:[0-9A-F]{2}-){5}[0-9A-F]{2}|[0-9A-F]{4}(?:\.[0-9A-F]{4}){2})$',
+    );
+    if (!accepted.hasMatch(formatted)) {
+      return '';
+    }
+    final normalized = formatted.replaceAll(RegExp(r'[:.\-]'), '');
+    if (normalized == '000000000000' ||
+        normalized == 'FFFFFFFFFFFF') {
+      return '';
+    }
     final firstOctet = int.parse(normalized.substring(0, 2), radix: 16);
     // Ethernet interface identities must be individual unicast addresses.
     // Locally administered unicast MACs remain valid.
@@ -15,7 +24,6 @@ class DeviceIdentityMatcher {
     }
     return normalized;
   }
-
   static String formatMac(String value) {
     final normalized = normalizeMac(value);
     if (normalized.isEmpty) {
