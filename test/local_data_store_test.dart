@@ -28,7 +28,7 @@ void main() {
     });
 
     test('strips session interface tokens and reachability on reload', () async {
-      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', isCandidate: true, reachabilityStatus: 'Reachable');
+      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', reachabilityStatus: 'Reachable');
       await store.mergeInventory([device]);
       final restored = (await store.loadInventory()).single;
       expect(restored.networkInterfaceToken, isEmpty);
