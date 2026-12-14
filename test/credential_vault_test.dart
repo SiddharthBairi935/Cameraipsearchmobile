@@ -3,9 +3,21 @@ import 'package:camera_ip_search_mobile/services/credential_vault.dart';
 
 class MemoryCredentialStorage implements CredentialStorage {
   final values = <String, String>{};
-  @override Future<String?> read(String key) async => values[key];
-  @override Future<void> write(String key, String value) async { values[key] = value; }
-  @override Future<void> delete(String key) async { values.remove(key); }
+  @override
+  Future<String?> read(String key) async {
+    await Future<void>.delayed(Duration.zero);
+    return values[key];
+  }
+  @override
+  Future<void> write(String key, String value) async {
+    await Future<void>.delayed(Duration.zero);
+    values[key] = value;
+  }
+  @override
+  Future<void> delete(String key) async {
+    await Future<void>.delayed(Duration.zero);
+    values.remove(key);
+  }
 }
 
 void main() {
@@ -41,6 +53,17 @@ void main() {
       expect(accounts.map((a) => a.username), containsAll(['admin', 'operator']));
       await vault.delete(accounts.first);
       expect(await vault.accountsFor(endpoint: 'https://192.0.2.10/device', realm: 'camera', scheme: 'digest'), hasLength(1));
+    });
+
+    test('preserves every account when saves run concurrently', () async {
+      await Future.wait([
+        vault.save(endpoint: 'http://192.0.2.10/onvif', realm: 'camera', scheme: 'digest', username: 'admin', password: 'one'),
+        vault.save(endpoint: 'http://192.0.2.11/onvif', realm: 'camera', scheme: 'digest', username: 'operator', password: 'two'),
+        vault.save(endpoint: 'http://192.0.2.12/onvif', realm: 'camera', scheme: 'basic', username: 'installer', password: 'three'),
+      ]);
+      final accounts = await vault.listAccounts();
+      expect(accounts.map((account) => account.username), containsAll(['admin', 'operator', 'installer']));
+      expect(await Future.wait(accounts.map(vault.readPassword)), containsAll(['one', 'two', 'three']));
     });
 
     test('rejects unsafe endpoints and empty credentials', () async {

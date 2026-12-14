@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -36,6 +37,19 @@ class CredentialVault {
   CredentialVault({CredentialStorage? storage}) : _storage = storage ?? FlutterCredentialStorage();
   final CredentialStorage _storage;
   static const indexKey = 'oxita.onvif.credential-index.v1';
+  Future<void> _mutationQueue = Future<void>.value();
+
+  Future<T> _serializeMutation<T>(Future<T> Function() operation) {
+    final completer = Completer<T>();
+    _mutationQueue = _mutationQueue.then((_) async {
+      try {
+        completer.complete(await operation());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   String _normalizeEndpoint(String value) {
     final uri = Uri.tryParse(value.trim());
@@ -47,6 +61,11 @@ class CredentialVault {
   }
 
   Future<List<CredentialAccount>> listAccounts() async {
+    await _mutationQueue;
+    return _readAccounts();
+  }
+
+  Future<List<CredentialAccount>> _readAccounts() async {
     final encoded = await _storage.read(indexKey);
     if (encoded == null || encoded.isEmpty) return const [];
     final decoded = jsonDecode(encoded);
@@ -71,31 +90,33 @@ class CredentialVault {
   Future<String?> readPassword(CredentialAccount account) => _storage.read(account.passwordKey);
 
   Future<void> save({required String endpoint, required String realm, required String scheme,
-    required String username, required String password}) async {
+    required String username, required String password}) {
     final normalized = _normalizeEndpoint(endpoint);
     final cleanUsername = username.trim();
     if (cleanUsername.isEmpty || password.isEmpty) throw ArgumentError('A non-empty username and password are required.');
     final account = CredentialAccount(endpoint: normalized, realm: realm, scheme: scheme.toLowerCase(), username: cleanUsername);
-    final existing = await listAccounts();
-    final next = existing.where((item) => item.identity != account.identity).toList()..add(account);
-    final previousPassword = await _storage.read(account.passwordKey);
-    await _storage.write(account.passwordKey, password);
-    try {
-      await _storage.write(indexKey, jsonEncode(next.map((item) => item.toJson()).toList()));
-    } catch (_) {
-      if (previousPassword == null) {
-        await _storage.delete(account.passwordKey);
-      } else {
-        await _storage.write(account.passwordKey, previousPassword);
+    return _serializeMutation(() async {
+      final existing = await _readAccounts();
+      final next = existing.where((item) => item.identity != account.identity).toList()..add(account);
+      final previousPassword = await _storage.read(account.passwordKey);
+      await _storage.write(account.passwordKey, password);
+      try {
+        await _storage.write(indexKey, jsonEncode(next.map((item) => item.toJson()).toList()));
+      } catch (_) {
+        if (previousPassword == null) {
+          await _storage.delete(account.passwordKey);
+        } else {
+          await _storage.write(account.passwordKey, previousPassword);
+        }
+        rethrow;
       }
-      rethrow;
-    }
+    });
   }
 
-  Future<void> delete(CredentialAccount account) async {
-    final existing = await listAccounts();
+  Future<void> delete(CredentialAccount account) => _serializeMutation(() async {
+    final existing = await _readAccounts();
     final next = existing.where((item) => item.identity != account.identity).toList();
     await _storage.write(indexKey, jsonEncode(next.map((item) => item.toJson()).toList()));
     await _storage.delete(account.passwordKey);
-  }
+  });
 }
