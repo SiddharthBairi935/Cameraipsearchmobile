@@ -141,9 +141,7 @@ class LocalDataStore {
     }
     final existingInterface = existing.interfaceName.trim();
     final incomingInterface = incoming.interfaceName.trim();
-    if (existingInterface.isNotEmpty &&
-        incomingInterface.isNotEmpty &&
-        existingInterface != incomingInterface) {
+    if (existingInterface != incomingInterface) {
       return false;
     }
     return !_hasStableIdentity(existing) || !_hasStableIdentity(incoming);
