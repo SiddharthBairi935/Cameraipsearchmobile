@@ -521,6 +521,34 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   String _normalizedMac(String value) => DeviceIdentityMatcher.normalizeMac(value);
 
+  String _storageKeyFor(CameraDevice device, {String? matchedKey}) {
+    if (matchedKey != null) return matchedKey;
+    final mac = _normalizedMac(device.macAddress);
+    final baseKey = mac.isNotEmpty
+        ? mac
+        : (device.ipAddress.isNotEmpty
+            ? device.ipAddress
+            : device.onvifEndpoint);
+    if (baseKey.isEmpty || !_devices.containsKey(baseKey)) return baseKey;
+
+    // A null match can be intentional when serial/vendor evidence conflicts.
+    // Never reuse an occupied MAC/IP key after that decision.
+    final discriminator = [
+      mac,
+      device.manufacturer.trim().toLowerCase(),
+      device.serialNumber.trim().toLowerCase(),
+      device.onvifEndpoint.trim().toLowerCase(),
+      device.ipAddress.trim(),
+    ].join('|');
+    var uniqueKey = 'identity:$discriminator';
+    var suffix = 1;
+    while (_devices.containsKey(uniqueKey)) {
+      uniqueKey = 'identity:$discriminator:$suffix';
+      suffix++;
+    }
+    return uniqueKey;
+  }
+
   String? _matchingKey(CameraDevice observation) {
     final mac = _normalizedMac(observation.macAddress);
     if (mac.isNotEmpty) {
@@ -575,9 +603,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void _merge(CameraDevice incoming) {
     final matchedKey = _matchingKey(incoming);
-    final normalizedMac = _normalizedMac(incoming.macAddress);
-    final key = matchedKey ?? (normalizedMac.isNotEmpty
-        ? normalizedMac : (incoming.ipAddress.isNotEmpty ? incoming.ipAddress : incoming.onvifEndpoint));
+    final key = _storageKeyFor(incoming, matchedKey: matchedKey);
     if (key.isEmpty) return;
     if (_isScanning && incoming.discoverySources.any((source) =>
         source == 'ONVIF WS-Discovery' || source == 'Project UDP 9988' ||
@@ -586,7 +612,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     }
     final existing = matchedKey == null ? null : _devices.remove(matchedKey);
     if (existing == null) {
-      _devices[key] = incoming;
+      _devices[key] = incoming.copyWith(id: key);
     } else {
       final verified = !incoming.isCandidate &&
           incoming.discoverySources.any((s) => s == 'ONVIF WS-Discovery' ||
