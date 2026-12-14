@@ -593,9 +593,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
       final knownInterface = known.interfaceName.trim();
       final observedInterface = observation.interfaceName.trim();
-      final sameInterface = knownInterface.isEmpty ||
-          observedInterface.isEmpty ||
-          knownInterface == observedInterface;
+      final sameInterface = knownInterface == observedInterface;
       if (sameInterface &&
           !conflict &&
           !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
