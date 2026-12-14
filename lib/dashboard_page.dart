@@ -617,17 +617,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       // that the camera has not reappeared on this interface.
       await Future.delayed(const Duration(seconds: 2));
       final candidates = discovery.devices.where((candidate) =>
-          candidate.discoverySources.any((source) => source.startsWith('ONVIF'))).take(16).toList();
+          candidate.discoverySources.any((source) => source.startsWith('ONVIF')) &&
+          (DeviceIdentityMatcher.matches(target, candidate) ||
+              (candidate.ipAddress == target.ipAddress &&
+                  candidate.interfaceName == target.interfaceName))).take(16).toList();
       for (final candidate in candidates) {
-        if (!mounted) {
-        return;
-      }
-        final isIdentityCandidate = DeviceIdentityMatcher.matches(target, candidate) ||
-            (candidate.ipAddress == target.ipAddress &&
-                candidate.interfaceName == target.interfaceName);
-        if (!isIdentityCandidate) {
-          continue;
-        }
+        if (!mounted) return;
         try {
           await discovery.refreshDeviceInfo(candidate);
         } catch (error) {
@@ -690,7 +685,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       readback.summary,
     );
     await _record('Device initialization verification', matched.ipAddress, 'Identity matched',
-        'Fresh discovery matched the selected camera by MAC address, stable ONVIF endpoint, or serial number plus manufacturer. Activation status is not inferred from identity alone.');
+        'Fresh discovery matched the selected camera by a valid MAC address or serial number plus manufacturer. Activation status is not inferred from identity alone.');
     _msg('Camera identity matched at ${matched.ipAddress}. Review its reported activation state; initialization is not automatically marked complete.');
   }
 
