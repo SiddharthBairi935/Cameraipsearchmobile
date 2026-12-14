@@ -80,10 +80,13 @@ class IpAssignmentPlanner {
     if (start <= network || end >= broadcast) {
       throw const FormatException('Network and broadcast addresses cannot be assigned.');
     }
+    if (!_isUsableUnicastHost(start) || !_isUsableUnicastHost(end)) {
+      throw const FormatException('Assignment range endpoints must be ordinary unicast host addresses.');
+    }
 
     final planned = <String>[];
     for (var value = start; value <= end && planned.length < selectedDevices.length; value++) {
-      if (!reserved.contains(value)) planned.add(_formatIpv4(value));
+      if (_isUsableUnicastHost(value) && !reserved.contains(value)) planned.add(_formatIpv4(value));
     }
     if (planned.length != selectedDevices.length) {
       throw FormatException('Range has only ${planned.length} free address(es); ${selectedDevices.length} required.');
@@ -96,10 +99,20 @@ class IpAssignmentPlanner {
   }
 
   static int? _ipv4(String value) {
-    final parsed = InternetAddress.tryParse(value.trim());
+    final normalized = value.trim();
+    final parsed = InternetAddress.tryParse(normalized);
     if (parsed == null || parsed.type != InternetAddressType.IPv4) return null;
     final bytes = parsed.rawAddress;
-    return (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+    final valueAsInt = (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+    if (_formatIpv4(valueAsInt) != normalized) return null;
+    return valueAsInt;
+  }
+
+  static bool _isUsableUnicastHost(int value) {
+    final first = (value >> 24) & 255;
+    final second = (value >> 16) & 255;
+    return first != 0 && first != 127 && first < 224 &&
+        !(first == 169 && second == 254);
   }
 
   static bool _isContiguousMask(int mask) {
