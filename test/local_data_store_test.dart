@@ -194,6 +194,7 @@ void main() {
       expect(merged.ipv4Address, isEmpty);
       expect(merged.ipv4SubnetMask, isEmpty);
       expect(merged.ipv4Gateway, isEmpty);
+      expect(merged.ipv4DnsServer, isEmpty);
     });
 
     test('does not merge same MAC with conflicting serials when vendor is unknown', () async {
