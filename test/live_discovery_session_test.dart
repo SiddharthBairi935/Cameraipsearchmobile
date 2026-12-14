@@ -197,6 +197,59 @@ void main() {
       service.dispose();
     });
 
+    test('clears address-bound live metadata after IP change with a fresh interface profile', () {
+      final service = DeviceDiscoveryService();
+      const previous = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.20',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        deviceServiceUrl: 'http://192.168.1.20/onvif/device_service',
+        networkInterfaceToken: 'if0',
+        networkSummary: 'old network profile',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.20',
+        openPorts: [80, 554],
+        reachabilityStatus: 'Reachable',
+        reachabilityCheckedAt: '2026-12-14T07:00:00Z',
+        lastSuccessfulResponseAt: '2026-12-14T07:00:00Z',
+        discoverySources: ['ONVIF GetNetworkInterfaces'],
+      );
+      const moved = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        networkInterfaceToken: 'if1',
+        networkSummary: 'new network profile',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.30',
+        discoverySources: [
+          'ONVIF WS-Discovery',
+          'ONVIF GetNetworkInterfaces',
+        ],
+        reachabilityStatus: 'Not checked',
+      );
+
+      service.mergeObservedDeviceForTesting(previous);
+      service.mergeObservedDeviceForTesting(moved);
+
+      final current = service.devices.single;
+      expect(current.ipAddress, '192.168.1.30');
+      expect(current.deviceServiceUrl, isEmpty);
+      expect(current.networkSummary, 'new network profile');
+      expect(current.ipv4Address, '192.168.1.30');
+      expect(current.ipv4ConfigurationKnown, isTrue);
+      expect(current.networkInterfaceToken, 'if1');
+      expect(current.openPorts, isEmpty);
+      expect(current.reachabilityStatus, 'Not checked');
+      expect(current.reachabilityCheckedAt, isEmpty);
+      expect(current.lastSuccessfulResponseAt, isEmpty);
+      service.dispose();
+    });
+
     test('TCP-only candidates have a longer retention window than protocol observations', () {
       final service = DeviceDiscoveryService();
       final now = DateTime.now();
