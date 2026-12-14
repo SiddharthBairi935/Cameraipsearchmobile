@@ -77,6 +77,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
   bool get isScanning => _isScanning;
   String get status => _status;
 
+  @visibleForTesting
+  void mergeObservedDeviceForTesting(CameraDevice device) => _merge(device);
+
   void updateDevice(CameraDevice device, {DateTime? observedAt}) {
     if (_disposed) return;
     device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
