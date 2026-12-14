@@ -28,11 +28,25 @@ void main() {
     });
 
     test('strips session interface tokens and reachability on reload', () async {
-      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', isCandidate: true, reachabilityStatus: 'Reachable');
+      const device = CameraDevice(id: 'camera-a', ipAddress: '192.168.1.10', networkInterfaceToken: 'temporary', reachabilityStatus: 'Reachable');
       await store.mergeInventory([device]);
       final restored = (await store.loadInventory()).single;
       expect(restored.networkInterfaceToken, isEmpty);
       expect(restored.isCandidate, isFalse);
+      expect(restored.reachabilityStatus, 'Not checked');
+    });
+
+    test('preserves unverified candidate classification in saved inventory', () async {
+      const candidate = CameraDevice(
+        id: '192.168.1.25',
+        ipAddress: '192.168.1.25',
+        isCandidate: true,
+        manufacturer: 'Unknown',
+        model: 'Unverified network device',
+      );
+      await store.mergeInventory([candidate]);
+      final restored = (await store.loadInventory()).single;
+      expect(restored.isCandidate, isTrue);
       expect(restored.reachabilityStatus, 'Not checked');
     });
 
@@ -72,6 +86,84 @@ void main() {
       final merged = await store.mergeInventory([refreshed]);
       expect(merged, hasLength(1));
       expect(merged.single.ipAddress, '192.168.1.99');
+    });
+
+    test('upgrades a weak saved IP identity when the camera is confirmed', () async {
+      const candidate = CameraDevice(
+        id: '192.168.1.10',
+        ipAddress: '192.168.1.10',
+        userLabel: 'Front gate',
+        isCandidate: true,
+      );
+      const confirmed = CameraDevice(
+        id: '00:11:22:33:44:55',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'CP PLUS',
+        model: 'Camera X',
+        serialNumber: 'SERIAL-X',
+      );
+      await store.mergeInventory([candidate]);
+      final merged = await store.mergeInventory([confirmed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.macAddress, '00:11:22:33:44:55');
+      expect(merged.single.userLabel, 'Front gate');
+    });
+
+    test('does not treat an unknown ONVIF manufacturer as a strong identity', () async {
+      const weak = CameraDevice(
+        id: '192.168.1.30',
+        ipAddress: '192.168.1.30',
+        manufacturer: 'ONVIF device (manufacturer unknown)',
+        serialNumber: 'SERIAL-X',
+      );
+      const confirmed = CameraDevice(
+        id: '00:11:22:33:44:77',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:77',
+        manufacturer: 'CP PLUS',
+        serialNumber: 'SERIAL-X',
+      );
+      await store.mergeInventory([weak]);
+      final merged = await store.mergeInventory([confirmed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.macAddress, '00:11:22:33:44:77');
+    });
+
+    test('does not merge a cloned MAC when known serials conflict', () async {
+      const first = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'CP PLUS',
+        serialNumber: 'SERIAL-A',
+      );
+      const second = CameraDevice(
+        id: 'camera-b',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'CP PLUS',
+        serialNumber: 'SERIAL-B',
+      );
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([second]);
+      expect(merged, hasLength(2));
+    });
+
+    test('does not merge two different strong camera identities by IP alone', () async {
+      const first = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+      );
+      const second = CameraDevice(
+        id: 'camera-b',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:66',
+      );
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([second]);
+      expect(merged, hasLength(2));
     });
 
     test('reads wait for pending writes to finish', () async {
