@@ -26,7 +26,7 @@ class DeviceIdentityMatcher {
         .join(':');
   }
 
-  static bool _knownManufacturer(String value) {
+  static bool _knownIdentityValue(String value) {
     final normalized = value.trim().toLowerCase();
     return normalized.isNotEmpty &&
         normalized != 'n/a' &&
@@ -34,12 +34,14 @@ class DeviceIdentityMatcher {
         !normalized.contains('unverified');
   }
 
+  static bool _knownManufacturer(String value) => _knownIdentityValue(value);
+
   /// Strong identity is required before a sensitive network write.
   /// An ONVIF endpoint remains useful for rediscovery, but is not unique
   /// enough by itself to authorize a write.
   static bool hasStrongIdentity(CameraDevice device) {
     return normalizeMac(device.macAddress).isNotEmpty ||
-        (device.serialNumber.trim().isNotEmpty &&
+        (_knownIdentityValue(device.serialNumber) &&
             _knownManufacturer(device.manufacturer));
   }
 
@@ -56,7 +58,7 @@ class DeviceIdentityMatcher {
     final observedSerial = observed.serialNumber.trim();
     final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
     final observedManufacturer = observed.manufacturer.trim().toLowerCase();
-    final hasSerialIdentity = expectedSerial.isNotEmpty &&
+    final hasSerialIdentity = _knownIdentityValue(expectedSerial) &&
         _knownManufacturer(expectedManufacturer);
     if (hasSerialIdentity) {
       if (observedSerial.toLowerCase() != expectedSerial.toLowerCase() ||
@@ -76,8 +78,8 @@ class DeviceIdentityMatcher {
     final rightSerial = right.serialNumber.trim().toLowerCase();
     final leftManufacturer = left.manufacturer.trim().toLowerCase();
     final rightManufacturer = right.manufacturer.trim().toLowerCase();
-    final leftKnown = leftSerial.isNotEmpty && _knownManufacturer(leftManufacturer);
-    final rightKnown = rightSerial.isNotEmpty && _knownManufacturer(rightManufacturer);
+    final leftKnown = _knownIdentityValue(leftSerial) && _knownManufacturer(leftManufacturer);
+    final rightKnown = _knownIdentityValue(rightSerial) && _knownManufacturer(rightManufacturer);
     return leftKnown && rightKnown &&
         (leftSerial != rightSerial || leftManufacturer != rightManufacturer);
   }
@@ -107,7 +109,7 @@ class DeviceIdentityMatcher {
     final observedSerial = observed.serialNumber.trim();
     final expectedManufacturer = expected.manufacturer.trim().toLowerCase();
     final observedManufacturer = observed.manufacturer.trim().toLowerCase();
-    return expectedSerial.isNotEmpty &&
+    return _knownIdentityValue(expectedSerial) &&
         observedSerial.toLowerCase() == expectedSerial.toLowerCase() &&
         _knownManufacturer(expectedManufacturer) &&
         _knownManufacturer(observedManufacturer) &&
