@@ -25,6 +25,18 @@ void main() {
       expect(stream.status, OperationEvidenceStatus.deviceResponded);
     });
 
+    test('does not advertise factory reset while the app blocks the operation', () {
+      final entries = OperationCompatibility.evaluate(
+        discoverySources: const [],
+        capabilities: const ['Service: Device'],
+      );
+      final reset = entries.singleWhere(
+        (entry) => entry.operation == 'Factory reset',
+      );
+      expect(reset.status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
+      expect(reset.evidence, contains('does not implement'));
+    });
+
     test('reports manual RTSP playback as implemented but device support unreported', () {
       final entries = OperationCompatibility.evaluate(
         discoverySources: const [],
