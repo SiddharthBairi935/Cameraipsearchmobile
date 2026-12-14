@@ -218,7 +218,7 @@ class LocalDataStore {
           : incoming.ipv4Gateway.isNotEmpty
               ? incoming.ipv4Gateway
               : previous.ipv4Gateway,
-      ipv4DnsServer: dnsUpdated || clearOldNetwork
+      ipv4DnsServer: dnsUpdated || networkUpdated || clearOldNetwork
           ? incoming.ipv4DnsServer
           : incoming.ipv4DnsServer.isNotEmpty
               ? incoming.ipv4DnsServer
