@@ -130,6 +130,72 @@ void main() {
       expect(merged.single.macAddress, '00:11:22:33:44:77');
     });
 
+    test('preserves previously known camera metadata when a scan is sparse', () async {
+      const saved = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        userLabel: 'Front gate',
+        manufacturer: 'CP PLUS',
+        model: 'Model X',
+        firmwareVersion: '1.2.3',
+        hardwareId: 'HW-X',
+        serialNumber: 'SERIAL-X',
+        capabilities: ['PTZ', 'Media'],
+        openPorts: [80, 554],
+        discoverySources: ['ONVIF GetDeviceInformation', 'ONVIF GetCapabilities'],
+        ipv4Address: '192.168.1.10',
+        ipv4SubnetMask: '255.255.255.0',
+        ipv4Gateway: '192.168.1.1',
+        ipv4DnsServer: '8.8.8.8',
+        ipv4DhcpEnabled: false,
+        ipv4ConfigurationKnown: true,
+      );
+      const sparse = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        discoverySources: ['Project UDP 9988'],
+      );
+      await store.mergeInventory([saved]);
+      final merged = (await store.mergeInventory([sparse])).single;
+      expect(merged.userLabel, 'Front gate');
+      expect(merged.manufacturer, 'CP PLUS');
+      expect(merged.model, 'Model X');
+      expect(merged.firmwareVersion, '1.2.3');
+      expect(merged.hardwareId, 'HW-X');
+      expect(merged.serialNumber, 'SERIAL-X');
+      expect(merged.capabilities, containsAll(['PTZ', 'Media']));
+      expect(merged.openPorts, containsAll([80, 554]));
+      expect(merged.ipv4ConfigurationKnown, isTrue);
+      expect(merged.ipv4DnsServer, '8.8.8.8');
+    });
+
+    test('clears stale network profile when fresh interface read-back is unknown', () async {
+      const saved = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        ipv4Address: '192.168.1.10',
+        ipv4SubnetMask: '255.255.255.0',
+        ipv4Gateway: '192.168.1.1',
+        ipv4ConfigurationKnown: true,
+      );
+      const refreshed = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        discoverySources: ['ONVIF GetNetworkInterfaces'],
+        ipv4ConfigurationKnown: false,
+      );
+      await store.mergeInventory([saved]);
+      final merged = (await store.mergeInventory([refreshed])).single;
+      expect(merged.ipv4ConfigurationKnown, isFalse);
+      expect(merged.ipv4Address, isEmpty);
+      expect(merged.ipv4SubnetMask, isEmpty);
+      expect(merged.ipv4Gateway, isEmpty);
+    });
+
     test('does not merge a cloned MAC when known serials conflict', () async {
       const first = CameraDevice(
         id: 'camera-a',
