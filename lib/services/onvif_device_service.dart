@@ -231,7 +231,6 @@ class OnvifDeviceService {
     }
 
     final info = await _post(device, 'GetDeviceInformation');
-    var matchedStrongIdentity = false;
     final actualSerial = _text(info, 'SerialNumber').trim();
     final actualManufacturer = _text(info, 'Manufacturer').trim();
     final observedIdentity = device.copyWith(
@@ -241,6 +240,7 @@ class OnvifDeviceService {
     if (DeviceIdentityMatcher.hasConflictingSerialIdentity(device, observedIdentity)) {
       throw const OnvifException('The camera serial identity changed; refresh discovery before changing its network settings.');
     }
+    var matchedStrongIdentity = false;
     if (canMatchSerial) {
       if (actualSerial != expectedSerial ||
           actualManufacturer.isEmpty ||
@@ -249,7 +249,6 @@ class OnvifDeviceService {
       }
       matchedStrongIdentity = true;
     }
-
     if (expectedMac.isNotEmpty) {
       final network = await _post(device, 'GetNetworkInterfaces');
       final interfaces = network.descendants.whereType<XmlElement>()
