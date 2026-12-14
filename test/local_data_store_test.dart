@@ -74,6 +74,44 @@ void main() {
       expect(merged.single.ipAddress, '192.168.1.99');
     });
 
+    test('upgrades a weak saved IP identity when the camera is confirmed', () async {
+      const candidate = CameraDevice(
+        id: '192.168.1.10',
+        ipAddress: '192.168.1.10',
+        userLabel: 'Front gate',
+        isCandidate: true,
+      );
+      const confirmed = CameraDevice(
+        id: '00:11:22:33:44:55',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'CP PLUS',
+        model: 'Camera X',
+        serialNumber: 'SERIAL-X',
+      );
+      await store.mergeInventory([candidate]);
+      final merged = await store.mergeInventory([confirmed]);
+      expect(merged, hasLength(1));
+      expect(merged.single.macAddress, '00:11:22:33:44:55');
+      expect(merged.single.userLabel, 'Front gate');
+    });
+
+    test('does not merge two different strong camera identities by IP alone', () async {
+      const first = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+      );
+      const second = CameraDevice(
+        id: 'camera-b',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:66',
+      );
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([second]);
+      expect(merged, hasLength(2));
+    });
+
     test('reads wait for pending writes to finish', () async {
       final entry = OperationHistoryEntry(id: 201, occurredAt: DateTime.utc(2026, 12, 13), operation: 'Discovery', target: '192.168.1.10', outcome: 'Completed', details: 'read-after-write');
       final write = store.saveHistory([entry]);
