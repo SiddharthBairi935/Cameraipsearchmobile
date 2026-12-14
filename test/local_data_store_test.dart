@@ -36,6 +36,20 @@ void main() {
       expect(restored.reachabilityStatus, 'Not checked');
     });
 
+    test('preserves unverified candidate classification in saved inventory', () async {
+      const candidate = CameraDevice(
+        id: '192.168.1.25',
+        ipAddress: '192.168.1.25',
+        isCandidate: true,
+        manufacturer: 'Unknown',
+        model: 'Unverified network device',
+      );
+      await store.mergeInventory([candidate]);
+      final restored = (await store.loadInventory()).single;
+      expect(restored.isCandidate, isTrue);
+      expect(restored.reachabilityStatus, 'Not checked');
+    });
+
     test('does not overwrite malformed inventory during a merge', () async {
       final file = File('${directory.path}/inventory.json');
       const corrupt = '{"schemaVersion":1,"devices":[{"id":';
