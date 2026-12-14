@@ -33,7 +33,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 | Manual device entry / labels | Implemented | IPv4 manual entry and user label |
 | Search and filters | Implemented | IP/MAC/model/serial/label, manufacturer and status |
 | CSV export | Implemented | Exports the complete saved inventory with extended device and network columns |
-| Bounded TCP candidate scan | Implemented | Up to 256 hosts, common ports, candidates remain unverified |
+| Bounded TCP candidate scan | Implemented | Automatic fast-only sweep up to 512 hosts per interface; explicit selected-subnet scan adds deep ports; candidates remain unverified |
 | Scan progress / cancellation | Implemented | Cancellation waits for current bounded socket attempt |
 | Multi-device reachability | Implemented | Selected devices first; otherwise current filtered inventory |
 | Reachability timestamps | Implemented | Checked-at and last-success fields |
