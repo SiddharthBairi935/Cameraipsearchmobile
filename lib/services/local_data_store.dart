@@ -162,7 +162,7 @@ class LocalDataStore {
     final dnsUpdated = incoming.discoverySources.contains('ONVIF GetDNS');
     final addressChanged =
         !incoming.isCandidate && previous.ipAddress != incoming.ipAddress;
-    final clearOldNetwork = addressChanged && !networkUpdated;
+    final clearAddressBoundProfile = addressChanged;
     final knownManufacturer = _knownValue(incoming.manufacturer);
     final knownModel = _knownValue(incoming.model);
     final knownHardware = _knownValue(incoming.hardwareId);
@@ -190,7 +190,7 @@ class LocalDataStore {
       capabilities: incoming.discoverySources.contains('ONVIF GetCapabilities')
           ? incoming.capabilities
           : {...previous.capabilities, ...incoming.capabilities}.toList(),
-      interfaceName: networkUpdated || clearOldNetwork
+      interfaceName: networkUpdated || clearAddressBoundProfile
           ? incoming.interfaceName
           : incoming.interfaceName.isNotEmpty
               ? incoming.interfaceName
@@ -198,53 +198,63 @@ class LocalDataStore {
       onvifEndpoint: _safeEndpoint(incoming.onvifEndpoint.isNotEmpty
           ? incoming.onvifEndpoint
           : previous.onvifEndpoint),
-      deviceServiceUrl: _safeEndpoint(incoming.deviceServiceUrl.isNotEmpty
+      deviceServiceUrl: _safeEndpoint(addressChanged
           ? incoming.deviceServiceUrl
-          : previous.deviceServiceUrl),
-      networkSummary: networkUpdated || clearOldNetwork
+          : (incoming.deviceServiceUrl.isNotEmpty
+              ? incoming.deviceServiceUrl
+              : previous.deviceServiceUrl)),
+      networkSummary: networkUpdated || clearAddressBoundProfile
           ? incoming.networkSummary
           : incoming.networkSummary.isNotEmpty
               ? incoming.networkSummary
               : previous.networkSummary,
-      ipv4Address: networkUpdated || clearOldNetwork
+      ipv4Address: networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4Address
           : incoming.ipv4Address.isNotEmpty
               ? incoming.ipv4Address
               : previous.ipv4Address,
-      ipv4SubnetMask: networkUpdated || clearOldNetwork
+      ipv4SubnetMask: networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4SubnetMask
           : incoming.ipv4SubnetMask.isNotEmpty
               ? incoming.ipv4SubnetMask
               : previous.ipv4SubnetMask,
-      ipv4Gateway: networkUpdated || clearOldNetwork
+      ipv4Gateway: networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4Gateway
           : incoming.ipv4Gateway.isNotEmpty
               ? incoming.ipv4Gateway
               : previous.ipv4Gateway,
-      ipv4DnsServer: dnsUpdated || networkUpdated || clearOldNetwork
+      ipv4DnsServer: dnsUpdated || networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4DnsServer
           : incoming.ipv4DnsServer.isNotEmpty
               ? incoming.ipv4DnsServer
               : previous.ipv4DnsServer,
-      ipv4DhcpEnabled: networkUpdated || clearOldNetwork
+      ipv4DhcpEnabled: networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4DhcpEnabled
           : incoming.ipv4ConfigurationKnown
               ? incoming.ipv4DhcpEnabled
               : previous.ipv4DhcpEnabled,
-      ipv4ConfigurationKnown: networkUpdated || clearOldNetwork
+      ipv4ConfigurationKnown: networkUpdated || clearAddressBoundProfile
           ? incoming.ipv4ConfigurationKnown
           : incoming.ipv4ConfigurationKnown || previous.ipv4ConfigurationKnown,
-      openPorts: {...previous.openPorts, ...incoming.openPorts}.toList()..sort(),
+      openPorts: (addressChanged
+          ? incoming.openPorts
+          : {...previous.openPorts, ...incoming.openPorts}.toList())..sort(),
       lastSeen: incoming.lastSeen ?? previous.lastSeen,
-      reachabilityStatus: incoming.reachabilityStatus != 'Not checked'
+      reachabilityStatus: addressChanged
           ? incoming.reachabilityStatus
-          : previous.reachabilityStatus,
-      reachabilityCheckedAt: incoming.reachabilityCheckedAt.isNotEmpty
+          : (incoming.reachabilityStatus != 'Not checked'
+              ? incoming.reachabilityStatus
+              : previous.reachabilityStatus),
+      reachabilityCheckedAt: addressChanged
           ? incoming.reachabilityCheckedAt
-          : previous.reachabilityCheckedAt,
-      lastSuccessfulResponseAt: incoming.lastSuccessfulResponseAt.isNotEmpty
+          : (incoming.reachabilityCheckedAt.isNotEmpty
+              ? incoming.reachabilityCheckedAt
+              : previous.reachabilityCheckedAt),
+      lastSuccessfulResponseAt: addressChanged
           ? incoming.lastSuccessfulResponseAt
-          : previous.lastSuccessfulResponseAt,
+          : (incoming.lastSuccessfulResponseAt.isNotEmpty
+              ? incoming.lastSuccessfulResponseAt
+              : previous.lastSuccessfulResponseAt),
       isCandidate: incoming.isCandidate && previous.isCandidate,
       networkInterfaceToken: '',
     );
