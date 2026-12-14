@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
 import '../models/camera_device.dart';
+import 'device_identity_matcher.dart';
 import 'network_config_validator.dart';
 import 'onvif_wsse.dart';
 
@@ -211,10 +212,7 @@ class OnvifDeviceService {
         : streamUri.replace(userInfo: '');
   }
 
-  String _normalizeMac(String value) {
-    final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
-    return RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ? normalized : '';
-  }
+  String _normalizeMac(String value) => DeviceIdentityMatcher.normalizeMac(value);
 
   /// Revalidates the selected physical device before sensitive operations.
   /// Only a matching MAC, or serial number paired with a known manufacturer,
@@ -227,9 +225,7 @@ class OnvifDeviceService {
     final expectedSerial = device.serialNumber.trim();
     final expectedManufacturer = device.manufacturer.trim();
     final expectedMac = _normalizeMac(device.macAddress);
-    final knownManufacturer = expectedManufacturer.isNotEmpty &&
-        !const {'unknown', 'n/a', 'unverified'}.contains(expectedManufacturer.toLowerCase());
-    final canMatchSerial = expectedSerial.isNotEmpty && knownManufacturer;
+    final canMatchSerial = DeviceIdentityMatcher.hasStrongSerialIdentity(device);
     if (expectedMac.isEmpty && !canMatchSerial) {
       throw const OnvifException('Sensitive network changes are blocked because no stable MAC address or serial-number/manufacturer identity was recorded. Refresh device information first.');
     }
