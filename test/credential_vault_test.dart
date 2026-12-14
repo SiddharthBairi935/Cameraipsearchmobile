@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:camera_ip_search_mobile/services/credential_vault.dart';
 
