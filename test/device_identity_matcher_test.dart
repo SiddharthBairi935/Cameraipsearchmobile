@@ -68,6 +68,16 @@ void main() {
       expect(DeviceIdentityMatcher.hasStrongIdentity(unknown), isFalse);
     });
 
+    test('requires a known serial value as well as a known manufacturer', () {
+      const placeholder = CameraDevice(
+        id: 'x',
+        ipAddress: '192.168.1.10',
+        serialNumber: 'UNKNOWN',
+        manufacturer: 'Acme',
+      );
+      expect(DeviceIdentityMatcher.hasStrongSerialIdentity(placeholder), isFalse);
+    });
+
     test('does not treat placeholder serial numbers as stable identity', () {
       const placeholder = CameraDevice(
         id: 'x',
