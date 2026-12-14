@@ -102,9 +102,11 @@ class LocalDataStore {
     if (serialIdentity.isNotEmpty) {
       return serialIdentity;
     }
-    final fallbackId = device.id.trim().isNotEmpty
-        ? device.id.trim()
-        : device.ipAddress.trim();
+    final ip = device.ipAddress.trim();
+    if (ip.isNotEmpty) {
+      return 'ip:${device.interfaceName.trim()}|$ip';
+    }
+    final fallbackId = device.id.trim();
     return 'id:$fallbackId';
   }
 
