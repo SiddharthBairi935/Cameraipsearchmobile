@@ -13,13 +13,17 @@ class DeviceIdentityMatcher {
     final firstOctet = int.parse(normalized.substring(0, 2), radix: 16);
     // Ethernet interface identities must be individual unicast addresses.
     // Locally administered unicast MACs remain valid.
-    if ((firstOctet & 0x01) != 0) return '';
+    if ((firstOctet & 0x01) != 0) {
+      return '';
+    }
     return normalized;
   }
 
   static String formatMac(String value) {
     final normalized = normalizeMac(value);
-    if (normalized.isEmpty) return '';
+    if (normalized.isEmpty) {
+      return '';
+    }
     return RegExp(r'.{2}')
         .allMatches(normalized)
         .map((match) => match.group(0)!)
@@ -52,7 +56,9 @@ class DeviceIdentityMatcher {
   /// Compares only stable physical identity. Endpoint UUIDs may help find a
   /// candidate for refresh, but cannot replace a known MAC or serial/vendor pair.
   static bool matchesStrongIdentity(CameraDevice expected, CameraDevice observed) {
-    if (hasConflictingSerialIdentity(expected, observed)) return false;
+    if (hasConflictingSerialIdentity(expected, observed)) {
+      return false;
+    }
     final expectedMac = normalizeMac(expected.macAddress);
     if (expectedMac.isNotEmpty) {
       final observedMac = normalizeMac(observed.macAddress);
@@ -85,8 +91,12 @@ class DeviceIdentityMatcher {
     final rightManufacturer = right.manufacturer.trim().toLowerCase();
     final leftSerialKnown = _knownIdentityValue(leftSerial);
     final rightSerialKnown = _knownIdentityValue(rightSerial);
-    if (!leftSerialKnown || !rightSerialKnown) return false;
-    if (leftSerial != rightSerial) return true;
+    if (!leftSerialKnown || !rightSerialKnown) {
+      return false;
+    }
+    if (leftSerial != rightSerial) {
+      return true;
+    }
     return _knownManufacturer(leftManufacturer) &&
         _knownManufacturer(rightManufacturer) &&
         leftManufacturer != rightManufacturer;
