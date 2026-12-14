@@ -5,8 +5,26 @@ class DeviceIdentityMatcher {
 
   static String normalizeMac(String value) {
     final normalized = value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
-    if (!RegExp(r'^[0-9A-F]{12}
+    if (!RegExp(r'^[0-9A-F]{12}$').hasMatch(normalized) ||
+        normalized == '000000000000' ||
+        normalized == 'FFFFFFFFFFFF') {
+      return '';
+    }
+    final firstOctet = int.parse(normalized.substring(0, 2), radix: 16);
+    // Ethernet interface identities must be individual unicast addresses.
+    // Locally administered unicast MACs remain valid.
+    if ((firstOctet & 0x01) != 0) return '';
+    return normalized;
+  }
 
+  static String formatMac(String value) {
+    final normalized = normalizeMac(value);
+    if (normalized.isEmpty) return '';
+    return RegExp(r'.{2}')
+        .allMatches(normalized)
+        .map((match) => match.group(0)!)
+        .join(':');
+  }
   static bool _knownManufacturer(String value) {
     final normalized = value.trim().toLowerCase();
     return normalized.isNotEmpty &&
