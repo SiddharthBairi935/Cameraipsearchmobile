@@ -197,6 +197,24 @@ void main() {
       expect(merged.ipv4DnsServer, isEmpty);
     });
 
+    test('does not merge different known serials by IP when vendor is unknown', () async {
+      const first = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        manufacturer: 'Unknown',
+        serialNumber: 'SERIAL-A',
+      );
+      const second = CameraDevice(
+        id: 'camera-b',
+        ipAddress: '192.168.1.10',
+        manufacturer: 'Unknown',
+        serialNumber: 'SERIAL-B',
+      );
+      await store.mergeInventory([first]);
+      final merged = await store.mergeInventory([second]);
+      expect(merged, hasLength(2));
+    });
+
     test('does not merge same MAC with conflicting serials when vendor is unknown', () async {
       const first = CameraDevice(
         id: 'camera-a',
