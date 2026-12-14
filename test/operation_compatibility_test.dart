@@ -11,7 +11,7 @@ void main() {
       final stream = entries.singleWhere(
         (entry) => entry.operation == 'Discover ONVIF stream URI',
       );
-      expect(stream.status, OperationEvidenceStatus.authenticationNotVerified);
+      expect(stream.status, OperationEvidenceStatus.implementedNotTested);
     });
 
     test('records a successful ONVIF stream URI response', () {
