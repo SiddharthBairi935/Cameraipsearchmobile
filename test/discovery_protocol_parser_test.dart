@@ -31,6 +31,31 @@ void main() {
       expect(device.activationState, 'Activated');
     });
 
+    test('preserves explicit uninitialized state from Oxita first-boot responder', () {
+      final payload = jsonEncode({
+        'magic': 'CAM_DISCOVER',
+        'version': 1,
+        'seq': 17,
+        'cmd': 'PROBE_RESPONSE',
+        'device': {
+          'ipv4': '169.254.12.73',
+          'mac': '02:00:00:00:00:73',
+          'soc': 'OXITA-REFERENCE',
+          'firmware_version': '0.1-test',
+          'http_port': 8080,
+          'rtsp_port': 554,
+          'activated': false,
+        },
+      });
+      final device = service.parseProjectResponse(
+        payload, 17, InternetAddress('169.254.12.73'), 'eth0',
+      );
+      expect(device, isNotNull);
+      expect(device!.activationState, 'Not activated');
+      expect(device.ipAddress, '169.254.12.73');
+      expect(device.discoverySources, contains('Project UDP 9988'));
+    });
+
     test('rejects sequence mismatch and sender address spoofing', () {
       expect(service.parseProjectResponse(response(seq: 18), 17, InternetAddress('192.168.1.40'), 'wlan0'), isNull);
       expect(service.parseProjectResponse(response(ip: '192.168.1.99'), 17, InternetAddress('192.168.1.40'), 'wlan0'), isNull);
