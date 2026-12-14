@@ -48,6 +48,42 @@ void main() {
     });
 
 
+    test('clears stale network profile when a verified camera reappears at a new IP', () {
+      final service = DeviceDiscoveryService();
+      const previous = CameraDevice(
+        id: '00:11:22:33:44:55',
+        ipAddress: '192.168.1.20',
+        macAddress: '00:11:22:33:44:55',
+        deviceServiceUrl: 'http://192.168.1.20/onvif/device_service',
+        networkInterfaceToken: 'if0',
+        networkSummary: '192.168.1.20/24',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.20',
+        ipv4SubnetMask: '255.255.255.0',
+        ipv4Gateway: '192.168.1.1',
+        ipv4DnsServer: '8.8.8.8',
+        discoverySources: ['ONVIF GetNetworkInterfaces'],
+      );
+      const moved = CameraDevice(
+        id: '00:11:22:33:44:55',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:55',
+        deviceServiceUrl: 'http://192.168.1.30/onvif/device_service',
+        discoverySources: ['ONVIF WS-Discovery'],
+      );
+      service.mergeObservedDeviceForTesting(previous);
+      service.mergeObservedDeviceForTesting(moved);
+
+      final current = service.devices.single;
+      expect(current.ipAddress, '192.168.1.30');
+      expect(current.deviceServiceUrl, moved.deviceServiceUrl);
+      expect(current.networkInterfaceToken, isEmpty);
+      expect(current.ipv4ConfigurationKnown, isFalse);
+      expect(current.ipv4Address, isEmpty);
+      expect(current.ipv4DnsServer, isEmpty);
+      service.dispose();
+    });
+
     test('TCP-only candidates have a longer retention window than protocol observations', () {
       final service = DeviceDiscoveryService();
       final now = DateTime.now();
