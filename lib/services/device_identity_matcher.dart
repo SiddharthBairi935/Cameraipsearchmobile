@@ -45,6 +45,10 @@ class DeviceIdentityMatcher {
             _knownManufacturer(device.manufacturer));
   }
 
+  static bool hasStrongSerialIdentity(CameraDevice device) =>
+      _knownIdentityValue(device.serialNumber) &&
+      _knownManufacturer(device.manufacturer);
+
   /// Compares only stable physical identity. Endpoint UUIDs may help find a
   /// candidate for refresh, but cannot replace a known MAC or serial/vendor pair.
   static bool matchesStrongIdentity(CameraDevice expected, CameraDevice observed) {
