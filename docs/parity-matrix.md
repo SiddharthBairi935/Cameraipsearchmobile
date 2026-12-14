@@ -4,8 +4,6 @@ This document records the original PR #5 port. For current desktop-main parity, 
 
 The current source of truth has moved to desktop `main`. See [desktop-main-parity.md](desktop-main-parity.md) for the current feature mapping, including IP assignment planning, batch preflight/runner and firmware candidate validation.
 
-**Persistence note:** The SQLite rows later in this historical table describe an older baseline and are superseded. Current desktop and mobile implementations use app-private JSON inventory/history stores; neither currently ships application-managed inventory backup/restore.
-
 Source of truth: https://github.com/Karishma6543/camera-ip-search/pull/5 (`release/preproduction-hardening`), stacked on PR #4.
 
 Status distinguishes a mobile code path from verified physical-device behavior.
@@ -22,7 +20,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 | ONVIF GetCapabilities | Implemented | Device, Media, PTZ, Imaging, Events, Analytics, Extension |
 | ONVIF GetNetworkInterfaces | Implemented | Match current camera IP before exposing write token |
 | ONVIF GetDNS | Implemented | Read-only DNS reporting |
-| Historical SQLite inventory (superseded) | Not current | This was an earlier baseline; current mobile storage is app-private JSON with malformed-file preservation. No SQLite database is used by the current mobile app. |
+| Local SQLite inventory | Implemented | Device records persisted locally; `PRAGMA quick_check` before schema callbacks; invalid DB is not intentionally overwritten |
 | Persistent Operation History | Implemented | Latest 1,000 events retained; latest 250 shown; sensitive-looking values redacted |
 | Rotating application logs | Implemented | 2 MiB active log, three archives; best-effort credential redaction |
 | User-confirmed diagnostic bundle | Implemented | OS/runtime, interface summary, recent history and redacted logs; no DB file or ONVIF interface tokens; preview before share |
@@ -53,10 +51,10 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 |---|---|---|
 | Official Oxita logo and branded header | Implemented | Bundled asset; works offline |
 | Oxita light red/white/graphite theme | Implemented | Mobile-native layout, not a pixel-identical Qt copy |
-| Inventory backup | Not implemented | The current mobile app stores JSON and has no application-managed backup workflow. |
-| Inventory restore | Not implemented | The current mobile app has no application-managed restore workflow. |
+| Inventory SQLite backup | Implemented | WAL checkpoint before copying the mobile database |
+| Inventory restore | Implemented | Validates tables and quick_check, retains pre-restore snapshot, rolls back on failure |
 | Expanded diagnostic secret redaction | Implemented | JSON keys, refresh tokens, API keys, query parameters, authorization headers and WS-Security AccessToken |
-| Desktop/mobile data interchange | Not supported | The app-private JSON formats are not a shared interchange contract. |
+| Desktop database interchange | Not supported | Mobile backup format is intentionally specific to the mobile SQLite schema |
 
 ## Platform-specific parity gaps
 
@@ -72,7 +70,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 4. iOS entitled physical-device discovery.
 5. ONVIF read operations on exact camera models/firmware.
 6. Static IPv4 writes on supported models, including rejected writes, reboot-needed responses, address verification and gateway partial failure.
-7. Verify JSON schema migration, corrupted-file preservation, backup/restore and recovery on physical Android/iOS devices; backup/restore is not implemented yet.
+7. Verify SQLite migration/integrity on upgrade and corrupted-database scenarios on physical Android/iOS devices.
 8. Inspect diagnostic exports on both platforms and run a manual secret-redaction review.
 9. Record model, hardware revision, firmware, topology and test evidence. A code path alone is not hardware support.
 
@@ -81,6 +79,6 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 
 - Mobile Operation History stores the last 1,000 local operations and displays the latest 250.
 - Mobile diagnostics rotate the active log at 2 MiB and retain three archives. The support bundle excludes the inventory database and ONVIF interface tokens and is previewed before sharing.
-- Inventory and history are stored as app-private JSON files. Malformed or unsupported files are preserved rather than overwritten; a versioned migration and application-managed backup/restore are not implemented.
+- SQLite integrity is checked with `PRAGMA quick_check` in the connection configuration before create/upgrade callbacks. Version 1 inventory databases are upgraded to add history without deleting device rows.
 - Desktop Python simulator scenarios are represented by deterministic Dart wire fixtures and parser tests. A production embedded simulator is intentionally not included in the mobile app.
 - Application lifecycle transitions cancel active discovery, subnet scanning and reachability work; outcomes are written to history when the asynchronous operation completes.
