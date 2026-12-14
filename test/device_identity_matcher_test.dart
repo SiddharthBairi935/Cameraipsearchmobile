@@ -94,6 +94,7 @@ void main() {
       const wrongSerial = CameraDevice(id: 'c', ipAddress: '192.0.2.99', macAddress: '0011.2233.4455', serialNumber: 'SERIAL-2', manufacturer: 'ACME');
       expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, same), isTrue);
       expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, wrongSerial), isFalse);
+      expect(DeviceIdentityMatcher.matches(expected, wrongSerial), isFalse);
     });
   });
 }
