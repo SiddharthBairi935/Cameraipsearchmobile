@@ -610,36 +610,50 @@ class DeviceDiscoveryService extends ChangeNotifier {
         activationState: verified && _known(incoming.activationState) ? incoming.activationState : existing.activationState,
         discoverySources: {...existing.discoverySources, ...incoming.discoverySources}.toList(),
         capabilities: capsRefreshed ? incoming.capabilities : {...existing.capabilities, ...incoming.capabilities}.toList(),
-        interfaceName: networkRefreshed || clearOldNetwork
+        interfaceName: networkRefreshed
             ? incoming.interfaceName
-            : verified && incoming.interfaceName.isNotEmpty
-                ? incoming.interfaceName
-                : existing.interfaceName,
+            : clearOldNetwork
+                ? ''
+                : verified && incoming.interfaceName.isNotEmpty
+                    ? incoming.interfaceName
+                    : existing.interfaceName,
         onvifEndpoint: verified && incoming.onvifEndpoint.isNotEmpty ? incoming.onvifEndpoint : existing.onvifEndpoint,
         deviceServiceUrl: verified && incoming.deviceServiceUrl.isNotEmpty ? incoming.deviceServiceUrl : existing.deviceServiceUrl,
-        networkSummary: networkRefreshed || clearOldNetwork
+        networkSummary: networkRefreshed
             ? incoming.networkSummary
-            : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
-        networkInterfaceToken: networkRefreshed || clearOldNetwork
+            : clearOldNetwork
+                ? ''
+                : (existing.networkSummary.isEmpty ? incoming.networkSummary : existing.networkSummary),
+        networkInterfaceToken: networkRefreshed
             ? incoming.networkInterfaceToken
-            : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
-        ipv4Address: networkRefreshed || clearOldNetwork
+            : clearOldNetwork
+                ? ''
+                : (existing.networkInterfaceToken.isEmpty ? incoming.networkInterfaceToken : existing.networkInterfaceToken),
+        ipv4Address: networkRefreshed
             ? incoming.ipv4Address
-            : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
-        ipv4SubnetMask: networkRefreshed || clearOldNetwork
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4Address.isEmpty ? incoming.ipv4Address : existing.ipv4Address),
+        ipv4SubnetMask: networkRefreshed
             ? incoming.ipv4SubnetMask
-            : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
-        ipv4Gateway: networkRefreshed || clearOldNetwork
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4SubnetMask.isEmpty ? incoming.ipv4SubnetMask : existing.ipv4SubnetMask),
+        ipv4Gateway: networkRefreshed
             ? incoming.ipv4Gateway
-            : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
+            : clearOldNetwork
+                ? ''
+                : (existing.ipv4Gateway.isEmpty ? incoming.ipv4Gateway : existing.ipv4Gateway),
         ipv4DnsServer: dnsRefreshed
             ? incoming.ipv4DnsServer
             : networkRefreshed || clearOldNetwork
                 ? ''
                 : (existing.ipv4DnsServer.isEmpty ? incoming.ipv4DnsServer : existing.ipv4DnsServer),
-        ipv4DhcpEnabled: networkRefreshed || clearOldNetwork
+        ipv4DhcpEnabled: networkRefreshed
             ? incoming.ipv4DhcpEnabled
-            : existing.ipv4DhcpEnabled,
+            : clearOldNetwork
+                ? false
+                : existing.ipv4DhcpEnabled,
         ipv4ConfigurationKnown: networkRefreshed
             ? incoming.ipv4ConfigurationKnown
             : clearOldNetwork
