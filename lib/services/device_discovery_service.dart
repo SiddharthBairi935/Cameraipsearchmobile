@@ -930,7 +930,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _setStatus('$phase · 0/${hosts.length} hosts · 0 candidates · elapsed $subnetElapsedLabel');
       var phaseCompleted = 0;
       final tasks = <Future<void>>[];
-      final semaphore = _AsyncSemaphore(32);
+      final semaphore = _AsyncSemaphore(includeDeepScan ? 16 : 32);
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
           (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
