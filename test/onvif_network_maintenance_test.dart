@@ -206,7 +206,9 @@ void main() {
     OperationEvidence find(String label) => entries.singleWhere((e) => e.operation == label);
     expect(find('Read device information').status, OperationEvidenceStatus.deviceResponded);
     expect(find('Configure DHCP').status, OperationEvidenceStatus.authenticationNotVerified);
-    expect(find('Preview stream / RTSP URI').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
+    expect(find('Discover ONVIF stream URI').status, OperationEvidenceStatus.implementedNotTested);
+    expect(find('Manual RTSP playback').status, OperationEvidenceStatus.serviceNotReported);
+    expect(find('Factory reset').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
     expect(find('Firmware upgrade').status, OperationEvidenceStatus.serviceAdvertisedNotVerified);
     expect(find('NVR channel management').status, OperationEvidenceStatus.notImplemented);
   });
