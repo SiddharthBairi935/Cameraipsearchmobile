@@ -52,6 +52,25 @@ void main() {
       expect(DeviceIdentityMatcher.hasStrongIdentity(malformed), isFalse);
     });
 
+    test('rejects arbitrary text wrapped around a valid-looking MAC', () {
+      for (final value in [
+        'garbage-00:11:22:33:44:55',
+        '00:11:22:33:44:55-extra',
+        '00/11/22/33/44/55',
+        '00:11:22:33:44',
+      ]) {
+        expect(DeviceIdentityMatcher.normalizeMac(value), isEmpty);
+      }
+      expect(
+        DeviceIdentityMatcher.normalizeMac('0011.2233.4455'),
+        '001122334455',
+      );
+      expect(
+        DeviceIdentityMatcher.normalizeMac('00-11-22-33-44-55'),
+        '001122334455',
+      );
+    });
+
     test('rejects zero, broadcast and multicast MAC addresses', () {
       for (final mac in [
         '00:00:00:00:00:00',
