@@ -625,7 +625,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final capsRefreshed = incoming.discoverySources.contains('ONVIF GetCapabilities');
       final addressChanged = verified && incoming.ipAddress.isNotEmpty &&
           incoming.ipAddress != existing.ipAddress;
-      final clearOldNetwork = addressChanged && !networkRefreshed;
+      final clearOldNetwork = addressChanged;
       _devices[key] = existing.copyWith(
         id: key,
         userLabel: existing.userLabel.isNotEmpty ? existing.userLabel : incoming.userLabel,
@@ -654,7 +654,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
                     ? incoming.interfaceName
                     : existing.interfaceName,
         onvifEndpoint: verified && incoming.onvifEndpoint.isNotEmpty ? incoming.onvifEndpoint : existing.onvifEndpoint,
-        deviceServiceUrl: verified && incoming.deviceServiceUrl.isNotEmpty ? incoming.deviceServiceUrl : existing.deviceServiceUrl,
+        deviceServiceUrl: addressChanged
+            ? incoming.deviceServiceUrl
+            : (verified && incoming.deviceServiceUrl.isNotEmpty
+                ? incoming.deviceServiceUrl
+                : existing.deviceServiceUrl),
         networkSummary: networkRefreshed
             ? incoming.networkSummary
             : clearOldNetwork
@@ -696,11 +700,25 @@ class DeviceDiscoveryService extends ChangeNotifier {
                 ? false
                 : existing.ipv4ConfigurationKnown,
         isCandidate: verified ? false : existing.isCandidate,
-        openPorts: {...existing.openPorts, ...incoming.openPorts}.toList()..sort(),
+        openPorts: (addressChanged
+            ? incoming.openPorts.toList()
+            : {...existing.openPorts, ...incoming.openPorts}.toList())..sort(),
         lastSeen: incoming.lastSeen ?? DateTime.now(),
-        reachabilityStatus: incoming.reachabilityCheckedAt.isNotEmpty ? incoming.reachabilityStatus : existing.reachabilityStatus,
-        reachabilityCheckedAt: incoming.reachabilityCheckedAt.isNotEmpty ? incoming.reachabilityCheckedAt : existing.reachabilityCheckedAt,
-        lastSuccessfulResponseAt: incoming.lastSuccessfulResponseAt.isNotEmpty ? incoming.lastSuccessfulResponseAt : existing.lastSuccessfulResponseAt,
+        reachabilityStatus: addressChanged
+            ? incoming.reachabilityStatus
+            : (incoming.reachabilityCheckedAt.isNotEmpty
+                ? incoming.reachabilityStatus
+                : existing.reachabilityStatus),
+        reachabilityCheckedAt: addressChanged
+            ? incoming.reachabilityCheckedAt
+            : (incoming.reachabilityCheckedAt.isNotEmpty
+                ? incoming.reachabilityCheckedAt
+                : existing.reachabilityCheckedAt),
+        lastSuccessfulResponseAt: addressChanged
+            ? incoming.lastSuccessfulResponseAt
+            : (incoming.lastSuccessfulResponseAt.isNotEmpty
+                ? incoming.lastSuccessfulResponseAt
+                : existing.lastSuccessfulResponseAt),
       );
     }
     notifyListeners();
