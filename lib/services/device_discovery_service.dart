@@ -84,13 +84,18 @@ class DeviceDiscoveryService extends ChangeNotifier {
     if (_disposed) return;
     device = device.copyWith(lastSeen: observedAt ?? DateTime.now());
     final matched = _matchingKey(device);
-    final mac = _normalizedMac(device.macAddress);
-    final key = matched ?? (mac.isNotEmpty
-        ? mac
-        : (device.ipAddress.isNotEmpty ? device.ipAddress : device.id));
+    final key = _storageKeyFor(device, matchedKey: matched);
     if (key.isEmpty) return;
-    if (matched != null && matched != key) _devices.remove(matched);
-    _devices[key] = device;
+    final existing = _devices[matched ?? key];
+    _devices.remove(matched);
+    _devices[key] = existing == null
+        ? device.copyWith(id: key)
+        : existing.copyWith(
+            id: key,
+            userLabel: device.userLabel,
+            discoverySources: {...existing.discoverySources, ...device.discoverySources}.toList(),
+            lastSeen: observedAt ?? device.lastSeen ?? existing.lastSeen,
+          );
     notifyListeners();
   }
 
@@ -98,10 +103,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
   void updateReachability(CameraDevice device, String result) {
     if (_disposed) return;
-    final key = _matchingKey(device) ??
-        (_normalizedMac(device.macAddress).isNotEmpty
-            ? _normalizedMac(device.macAddress)
-            : (device.ipAddress.isNotEmpty ? device.ipAddress : device.id));
+    final key = _matchingKey(device);
+    if (key == null) return;
     final existing = _devices[key];
     if (existing != null) {
       _devices[key] = existing.copyWith(reachabilityStatus: result);
