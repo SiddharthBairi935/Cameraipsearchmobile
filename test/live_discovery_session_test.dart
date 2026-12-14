@@ -160,7 +160,6 @@ void main() {
         service.registerSubnetHostForScan(
           '192.168.1.50',
           interfaceName: 'eth0',
-          sourceAddress: '192.168.1.2',
         ),
         isTrue,
       );
@@ -168,7 +167,6 @@ void main() {
         service.registerSubnetHostForScan(
           '192.168.1.50',
           interfaceName: 'wlan0',
-          sourceAddress: '192.168.1.3',
         ),
         isTrue,
       );
