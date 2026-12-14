@@ -6,7 +6,7 @@ import 'package:camera_ip_search_mobile/models/camera_device.dart';
 import 'package:camera_ip_search_mobile/services/onvif_device_service.dart';
 
 void main() {
-  test('refresh reads ONVIF identity, capabilities, interfaces and manual DNS', () async {
+  test('refresh reads ONVIF identity, capabilities, interfaces and the active DNS source', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final subscription = server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
@@ -42,6 +42,7 @@ void main() {
         response = '''
           <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
             <s:Body><tds:GetDNSResponse><tds:DNSInformation>
+              <tt:FromDHCP>true</tt:FromDHCP>
               <tt:DNSFromDHCP><tt:IPv4Address>8.8.8.8</tt:IPv4Address></tt:DNSFromDHCP>
               <tt:DNSManual><tt:IPv4Address>1.1.1.1</tt:IPv4Address></tt:DNSManual>
             </tds:DNSInformation></tds:GetDNSResponse></s:Body>
@@ -76,7 +77,7 @@ void main() {
       expect(refreshed.ipv4SubnetMask, '255.0.0.0');
       expect(refreshed.ipv4Gateway, '127.0.0.254');
       expect(refreshed.ipv4ConfigurationKnown, isTrue);
-      expect(refreshed.ipv4DnsServer, '1.1.1.1');
+      expect(refreshed.ipv4DnsServer, '8.8.8.8');
     } finally {
       await subscription.cancel();
       await server.close(force: true);
