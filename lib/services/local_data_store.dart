@@ -90,7 +90,10 @@ class LocalDataStore {
     final mac = _normalizedMac(device.macAddress);
     final serialIdentity = _serialIdentity(device);
     if (mac.isNotEmpty) {
-      return serialIdentity.isEmpty ? 'mac:$mac' : 'mac:$mac|$serialIdentity';
+      final serialValue = device.serialNumber.trim().toLowerCase();
+      if (serialIdentity.isNotEmpty) return 'mac:$mac|$serialIdentity';
+      if (_knownValue(serialValue)) return 'mac:$mac|serial:$serialValue';
+      return 'mac:$mac';
     }
     if (serialIdentity.isNotEmpty) return serialIdentity;
     final fallbackId = device.id.trim().isNotEmpty
@@ -110,8 +113,7 @@ class LocalDataStore {
     final incomingSerial = _serialIdentity(incoming);
     if (existingMac.isNotEmpty && incomingMac.isNotEmpty) {
       return existingMac == incomingMac &&
-          (existingSerial.isEmpty || incomingSerial.isEmpty ||
-              existingSerial == incomingSerial);
+          !DeviceIdentityMatcher.hasConflictingSerialIdentity(existing, incoming);
     }
     if (existingSerial.isNotEmpty && incomingSerial.isNotEmpty) {
       return existingSerial == incomingSerial;
