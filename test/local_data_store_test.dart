@@ -36,6 +36,52 @@ void main() {
       expect(restored.reachabilityStatus, 'Not checked');
     });
 
+    test('clears address-bound service and reachability data after an IP change', () async {
+      const saved = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        deviceServiceUrl: 'http://192.168.1.10/onvif/device_service',
+        networkSummary: '192.168.1.10 / 255.255.255.0',
+        ipv4Address: '192.168.1.10',
+        ipv4SubnetMask: '255.255.255.0',
+        ipv4Gateway: '192.168.1.1',
+        ipv4ConfigurationKnown: true,
+        openPorts: [80, 554],
+        reachabilityStatus: 'Reachable',
+        reachabilityCheckedAt: '2026-12-14T07:00:00Z',
+        lastSuccessfulResponseAt: '2026-12-14T07:00:00Z',
+      );
+      const refreshed = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.20',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        discoverySources: [
+          'ONVIF WS-Discovery',
+          'ONVIF GetNetworkInterfaces',
+        ],
+        reachabilityStatus: 'Not checked',
+        ipv4ConfigurationKnown: false,
+      );
+
+      await store.mergeInventory([saved]);
+      final merged = (await store.mergeInventory([refreshed])).single;
+
+      expect(merged.ipAddress, '192.168.1.20');
+      expect(merged.deviceServiceUrl, isEmpty);
+      expect(merged.networkSummary, isEmpty);
+      expect(merged.ipv4Address, isEmpty);
+      expect(merged.ipv4ConfigurationKnown, isFalse);
+      expect(merged.openPorts, isEmpty);
+      expect(merged.reachabilityStatus, 'Not checked');
+      expect(merged.reachabilityCheckedAt, isEmpty);
+      expect(merged.lastSuccessfulResponseAt, isEmpty);
+    });
+
     test('preserves unverified candidate classification in saved inventory', () async {
       const candidate = CameraDevice(
         id: '192.168.1.25',
