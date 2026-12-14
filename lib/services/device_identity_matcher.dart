@@ -68,6 +68,19 @@ class DeviceIdentityMatcher {
     return expectedMac.isNotEmpty || hasSerialIdentity;
   }
 
+  static bool hasConflictingSerialIdentity(
+    CameraDevice left,
+    CameraDevice right,
+  ) {
+    final leftSerial = left.serialNumber.trim().toLowerCase();
+    final rightSerial = right.serialNumber.trim().toLowerCase();
+    final leftManufacturer = left.manufacturer.trim().toLowerCase();
+    final rightManufacturer = right.manufacturer.trim().toLowerCase();
+    final leftKnown = leftSerial.isNotEmpty && _knownManufacturer(leftManufacturer);
+    final rightKnown = rightSerial.isNotEmpty && _knownManufacturer(rightManufacturer);
+    return leftKnown && rightKnown &&
+        (leftSerial != rightSerial || leftManufacturer != rightManufacturer);
+  }
   /// Looser candidate correlation for rediscovery/refresh only. Never use this
   /// method to authorize a sensitive write or claim a strong identity match.
   static bool matches(CameraDevice expected, CameraDevice observed) {
@@ -78,14 +91,16 @@ class DeviceIdentityMatcher {
         expectedMac != observedMac) {
       return false;
     }
-    if (expectedMac.isNotEmpty && expectedMac == observedMac) return true;
+    if (expectedMac.isNotEmpty && expectedMac == observedMac) {
+      return !hasConflictingSerialIdentity(expected, observed);
+    }
 
     final expectedEndpoint = expected.onvifEndpoint.trim();
     final observedEndpoint = observed.onvifEndpoint.trim();
     if (expectedEndpoint.isNotEmpty &&
         observedEndpoint.isNotEmpty &&
         expectedEndpoint.toLowerCase() == observedEndpoint.toLowerCase()) {
-      return true;
+      return !hasConflictingSerialIdentity(expected, observed);
     }
 
     final expectedSerial = expected.serialNumber.trim();
