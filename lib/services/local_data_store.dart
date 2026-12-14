@@ -237,7 +237,7 @@ class LocalDataStore {
           ? incoming.ipv4ConfigurationKnown
           : incoming.ipv4ConfigurationKnown || previous.ipv4ConfigurationKnown,
       openPorts: (addressChanged
-          ? incoming.openPorts
+          ? incoming.openPorts.toList()
           : {...previous.openPorts, ...incoming.openPorts}.toList())..sort(),
       lastSeen: incoming.lastSeen ?? previous.lastSeen,
       reachabilityStatus: addressChanged
