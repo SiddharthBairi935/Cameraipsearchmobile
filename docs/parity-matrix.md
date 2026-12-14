@@ -14,7 +14,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 |---|---|---|
 | ONVIF WS-Discovery | Implemented; hardware validation pending | UDP multicast requires platform permission/entitlement |
 | Project Contract B UDP 9988 | Implemented; hardware validation pending | Sequence and schema validation |
-| Active IPv4 interface selection | Implemented | Interface dropdown filters discovery |
+| Active IPv4 interface selection | Implemented | Main Discover scans all eligible active interfaces; selector scopes explicit subnet scans and interface-bound operations |
 | ONVIF XAddr safety | Implemented | Same host, HTTP(S), no credentials/query/fragment |
 | Project response source binding | Implemented | Source IP authoritative; 0.0.0.0 unconfigured fallback |
 | Stable device identity | Implemented | MAC, endpoint, serial+manufacturer, guarded IP |
