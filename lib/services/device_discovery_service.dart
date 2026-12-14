@@ -290,6 +290,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           interfaceName: target.interfaceName,
           fullSubnet: false,
           preserveSessionHosts: true,
+          includeDeepScan: false,
           onProgress: (completed, total, candidates) {
             targetPhaseChecks = completed;
             targetCandidates = candidates;
@@ -316,7 +317,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       } else {
         _lastSubnetScanSummary =
             'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
-            '$totalHostsScanned fast/deep host-phase check(s) completed and $totalCandidates unverified candidate(s) found. '
+            '$totalHostsScanned fast host-phase check(s) completed and $totalCandidates unverified candidate(s) found. '
             '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
             '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}';
       }
@@ -834,6 +835,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
     bool fullSubnet = false,
     bool preserveSessionHosts = false,
     int maxHosts = 512,
+    bool includeDeepScan = true,
     void Function(int completed, int total, int candidates)? onProgress,
   }) async {
     if (_disposed || _isSubnetScanning) return;
@@ -928,7 +930,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _setStatus('$phase · 0/${hosts.length} hosts · 0 candidates · elapsed $subnetElapsedLabel');
       var phaseCompleted = 0;
       final tasks = <Future<void>>[];
-      final semaphore = _AsyncSemaphore(16);
+      final semaphore = _AsyncSemaphore(32);
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
           (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
@@ -962,7 +964,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           } finally {
             phaseCompleted++;
             completed++;
-            onProgress?.call(completed, hosts.length * 2, candidateAddresses.length);
+            onProgress?.call(completed, hosts.length * (includeDeepScan ? 2 : 1), candidateAddresses.length);
             if (!_disposed) {
               _setStatus(
                 '$phase · $phaseCompleted/${hosts.length} hosts · '
@@ -978,7 +980,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
     try {
       await runPhase(fastSubnetPorts, 'Fast discovery');
-      if (!_cancelSubnet && !_disposed) {
+      if (includeDeepScan && !_cancelSubnet && !_disposed) {
         _subnetPhase = 'Deep scan';
         _setStatus(
           'Fast discovery complete · ${formatSubnetCandidateCount(candidateAddresses)} candidates · '
@@ -996,9 +998,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
         ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${formatSubnetCandidateCount(candidateAddresses)} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
+        : 'Subnet scan complete. ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found; $completed phase check(s) completed across ${includeDeepScan ? 'fast and deep' : 'fast'} phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
     _setStatus(_lastSubnetScanSummary!);
-    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found in $subnetElapsedLabel.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed ${includeDeepScan ? 'fast/deep' : 'fast'} host checks completed; ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found in $subnetElapsedLabel.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
