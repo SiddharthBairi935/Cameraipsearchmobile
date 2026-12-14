@@ -10,6 +10,24 @@ void main() {
       expect(DeviceIdentityMatcher.matches(expected, observed), isTrue);
     });
 
+    test('rejects a known serial conflict even when manufacturer is unknown', () {
+      const expected = CameraDevice(
+        id: 'a',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        serialNumber: 'SERIAL-A',
+        manufacturer: 'Unknown',
+      );
+      const observed = CameraDevice(
+        id: 'b',
+        ipAddress: '192.168.1.10',
+        macAddress: '00:11:22:33:44:55',
+        serialNumber: 'SERIAL-B',
+        manufacturer: 'Unknown',
+      );
+      expect(DeviceIdentityMatcher.matchesStrongIdentity(expected, observed), isFalse);
+    });
+
     test('rejects conflicting MAC even when serials match', () {
       const expected = CameraDevice(
         id: 'a', ipAddress: '192.168.1.10',
