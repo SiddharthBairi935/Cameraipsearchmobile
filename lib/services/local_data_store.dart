@@ -75,19 +75,59 @@ class LocalDataStore {
     return uri == null ? '' : uri.replace(userInfo: '').toString();
   }
 
-  String _identity(CameraDevice device) {
-    final mac = device.macAddress
-        .replaceAll(RegExp(r'[^0-9a-fA-F]'), '')
-        .toLowerCase();
-    if (RegExp(r'^[0-9a-f]{12}$').hasMatch(mac)) {
-      return 'mac:$mac';
-    }
+  String _normalizedMac(String value) {
+    final mac = value.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toLowerCase();
+    return RegExp(r'^[0-9a-f]{12}$').hasMatch(mac) ? mac : '';
+  }
+
+  String _serialIdentity(CameraDevice device) {
     final serial = device.serialNumber.trim().toLowerCase();
     final vendor = device.manufacturer.trim().toLowerCase();
-    if (serial.isNotEmpty && vendor.isNotEmpty) {
-      return 'serial:$vendor:$serial';
+    if (serial.isEmpty || vendor.isEmpty || vendor == 'unknown' || vendor == 'n/a') {
+      return '';
     }
-    return 'id:${device.id}';
+    return 'serial:$vendor:$serial';
+  }
+
+  String _identity(CameraDevice device) {
+    final mac = _normalizedMac(device.macAddress);
+    if (mac.isNotEmpty) return 'mac:$mac';
+    final serialIdentity = _serialIdentity(device);
+    if (serialIdentity.isNotEmpty) return serialIdentity;
+    final fallbackId = device.id.trim().isNotEmpty
+        ? device.id.trim()
+        : device.ipAddress.trim();
+    return 'id:$fallbackId';
+  }
+
+  bool _hasStableIdentity(CameraDevice device) =>
+      _normalizedMac(device.macAddress).isNotEmpty ||
+      _serialIdentity(device).isNotEmpty;
+
+  bool _canMergeByIp(CameraDevice existing, CameraDevice incoming) {
+    if (existing.ipAddress.trim().isEmpty ||
+        existing.ipAddress.trim() != incoming.ipAddress.trim()) {
+      return false;
+    }
+
+    final existingMac = _normalizedMac(existing.macAddress);
+    final incomingMac = _normalizedMac(incoming.macAddress);
+    if (existingMac.isNotEmpty && incomingMac.isNotEmpty) {
+      return existingMac == incomingMac;
+    }
+
+    final existingSerial = _serialIdentity(existing);
+    final incomingSerial = _serialIdentity(incoming);
+    if (existingSerial.isNotEmpty && incomingSerial.isNotEmpty) {
+      return existingSerial == incomingSerial;
+    }
+
+    // If both records have strong but unrelated identities, a shared IP is
+    // not sufficient evidence to merge two cameras.
+    if (_hasStableIdentity(existing) && _hasStableIdentity(incoming)) {
+      return false;
+    }
+    return true;
   }
 
   Future<List<CameraDevice>> loadInventory() async {
@@ -138,7 +178,23 @@ class LocalDataStore {
       };
       for (final device in snapshot) {
         if (device.ipAddress.trim().isEmpty) continue;
-        merged[_identity(device)] = device.copyWith(
+        final identity = _identity(device);
+        String? matchedKey;
+        if (merged.containsKey(identity)) {
+          matchedKey = identity;
+        } else {
+          for (final entry in merged.entries) {
+            if (_canMergeByIp(entry.value, device)) {
+              matchedKey = entry.key;
+              break;
+            }
+          }
+        }
+        final previous = matchedKey == null ? null : merged.remove(matchedKey);
+        merged[identity] = device.copyWith(
+          userLabel: device.userLabel.isNotEmpty
+              ? device.userLabel
+              : previous?.userLabel ?? '',
           networkInterfaceToken: '',
           onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
           deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
