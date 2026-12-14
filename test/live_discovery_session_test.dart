@@ -69,6 +69,13 @@ void main() {
         ipAddress: '192.168.1.30',
         macAddress: '00:11:22:33:44:55',
         deviceServiceUrl: 'http://192.168.1.30/onvif/device_service',
+        networkInterfaceToken: 'if0',
+        networkSummary: '192.168.1.20/24',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.20',
+        ipv4SubnetMask: '255.255.255.0',
+        ipv4Gateway: '192.168.1.1',
+        ipv4DnsServer: '8.8.8.8',
         discoverySources: ['ONVIF WS-Discovery'],
       );
       service.mergeObservedDeviceForTesting(previous);
