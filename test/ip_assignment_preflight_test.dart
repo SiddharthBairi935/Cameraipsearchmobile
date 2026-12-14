@@ -27,6 +27,50 @@ void main() {
     expect(result.single.state, IpAssignmentPreflightState.ready);
   });
 
+  test('rejects non-canonical and reserved proposed addresses', () async {
+    for (final address in [
+      '192.168.001.20',
+      '169.254.1.20',
+      '224.0.0.10',
+      '127.0.0.1',
+    ]) {
+      var probeCalled = false;
+      final result = await const IpAssignmentPreflight().evaluate(
+        plan: [
+          IpAssignmentTarget(
+            deviceId: 'cam-a',
+            currentAddress: '',
+            proposedAddress: address,
+          ),
+        ],
+        probe: (_) async {
+          probeCalled = true;
+          return const IpAddressProbeResult(IpAddressProbeState.clear, 'clear');
+        },
+      );
+      expect(result.single.state, IpAssignmentPreflightState.invalidPlan);
+      expect(probeCalled, isFalse);
+    }
+  });
+
+  test('fails closed when reserved inventory contains an ambiguous IPv4 string', () async {
+    final result = await const IpAssignmentPreflight().evaluate(
+      plan: const [
+        IpAssignmentTarget(
+          deviceId: 'cam-a',
+          currentAddress: '',
+          proposedAddress: '192.168.1.20',
+        ),
+      ],
+      inventoryAddresses: {'192.168.001.020'},
+      probe: (_) async => const IpAddressProbeResult(
+        IpAddressProbeState.clear,
+        'clear',
+      ),
+    );
+    expect(result.single.state, IpAssignmentPreflightState.invalidPlan);
+  });
+
   test('a throwing native conflict probe fails closed', () async {
     final result = await const IpAssignmentPreflight().evaluate(
       plan: const [IpAssignmentTarget(deviceId: 'cam-a', currentAddress: '', proposedAddress: '192.168.1.20')],
