@@ -183,7 +183,7 @@ class LocalDataStore {
       capabilities: incoming.discoverySources.contains('ONVIF GetCapabilities')
           ? incoming.capabilities
           : {...previous.capabilities, ...incoming.capabilities}.toList(),
-      interfaceName: networkUpdated
+      interfaceName: networkUpdated || clearOldNetwork
           ? incoming.interfaceName
           : incoming.interfaceName.isNotEmpty
               ? incoming.interfaceName
@@ -194,7 +194,7 @@ class LocalDataStore {
       deviceServiceUrl: _safeEndpoint(incoming.deviceServiceUrl.isNotEmpty
           ? incoming.deviceServiceUrl
           : previous.deviceServiceUrl),
-      networkSummary: networkUpdated
+      networkSummary: networkUpdated || clearOldNetwork
           ? incoming.networkSummary
           : incoming.networkSummary.isNotEmpty
               ? incoming.networkSummary
@@ -214,7 +214,7 @@ class LocalDataStore {
           : incoming.ipv4Gateway.isNotEmpty
               ? incoming.ipv4Gateway
               : previous.ipv4Gateway,
-      ipv4DnsServer: dnsUpdated
+      ipv4DnsServer: dnsUpdated || clearOldNetwork
           ? incoming.ipv4DnsServer
           : incoming.ipv4DnsServer.isNotEmpty
               ? incoming.ipv4DnsServer
