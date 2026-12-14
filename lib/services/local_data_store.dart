@@ -82,7 +82,9 @@ class LocalDataStore {
   String _serialIdentity(CameraDevice device) {
     final serial = device.serialNumber.trim().toLowerCase();
     final vendor = device.manufacturer.trim().toLowerCase();
-    if (!_knownValue(serial) || !_knownValue(vendor)) return '';
+    if (!_knownValue(serial) || !_knownValue(vendor)) {
+      return '';
+    }
     return 'serial:$vendor:$serial';
   }
 
@@ -92,10 +94,14 @@ class LocalDataStore {
     if (mac.isNotEmpty) {
       final serialValue = device.serialNumber.trim().toLowerCase();
       if (serialIdentity.isNotEmpty) return 'mac:$mac|$serialIdentity';
-      if (_knownValue(serialValue)) return 'mac:$mac|serial:$serialValue';
+      if (_knownValue(serialValue)) {
+        return 'mac:$mac|serial:$serialValue';
+      }
       return 'mac:$mac';
     }
-    if (serialIdentity.isNotEmpty) return serialIdentity;
+    if (serialIdentity.isNotEmpty) {
+      return serialIdentity;
+    }
     final fallbackId = device.id.trim().isNotEmpty
         ? device.id.trim()
         : device.ipAddress.trim();
