@@ -40,7 +40,7 @@ class OperationCompatibility {
       (label: 'Configure DHCP', service: 'Device', response: '', implemented: true),
       (label: 'Configure DNS', service: 'Device', response: '', implemented: true),
       (label: 'Reboot camera', service: 'Device', response: '', implemented: true),
-      (label: 'Factory reset', service: 'Device', response: '', implemented: true),
+      (label: 'Factory reset', service: 'Device', response: '', implemented: false),
       (label: 'Discover ONVIF stream URI', service: 'Media', response: 'ONVIF GetStreamUri', implemented: true),
       (label: 'Manual RTSP playback', service: 'RTSP', response: '', implemented: true),
       (label: 'Capture snapshot', service: 'Media', response: '', implemented: false),
