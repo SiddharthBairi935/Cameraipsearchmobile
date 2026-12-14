@@ -835,16 +835,15 @@ class DeviceDiscoveryService extends ChangeNotifier {
     ));
   }
 
-  String _subnetHostKey(String interfaceName, String sourceAddress, String address) =>
-      '${interfaceName.trim()}|${sourceAddress.trim()}|${InternetAddress(address).address}';
+  String _subnetHostKey(String interfaceName, String address) =>
+      '${interfaceName.trim()}|${InternetAddress(address).address}';
 
   @visibleForTesting
   bool registerSubnetHostForScan(
     String address, {
     String interfaceName = '',
-    String sourceAddress = '',
   }) =>
-      _scannedSubnetHosts.add(_subnetHostKey(interfaceName, sourceAddress, address));
+      _scannedSubnetHosts.add(_subnetHostKey(interfaceName, address));
 
   Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {
     String interfaceName = '',
@@ -924,7 +923,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final address = InternetAddress.fromRawAddress(Uint8List.fromList([
         (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
       ]));
-      final hostKey = _subnetHostKey(interfaceName, localAddress.address, address.address);
+      final hostKey = _subnetHostKey(interfaceName, address.address);
       if (!_scannedSubnetHosts.add(hostKey)) {
         duplicateHostsSkipped++;
         continue;
