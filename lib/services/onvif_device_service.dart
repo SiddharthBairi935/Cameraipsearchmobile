@@ -232,9 +232,16 @@ class OnvifDeviceService {
 
     final info = await _post(device, 'GetDeviceInformation');
     var matchedStrongIdentity = false;
+    final actualSerial = _text(info, 'SerialNumber').trim();
+    final actualManufacturer = _text(info, 'Manufacturer').trim();
+    final observedIdentity = device.copyWith(
+      serialNumber: actualSerial,
+      manufacturer: actualManufacturer,
+    );
+    if (DeviceIdentityMatcher.hasConflictingSerialIdentity(device, observedIdentity)) {
+      throw const OnvifException('The camera serial identity changed; refresh discovery before changing its network settings.');
+    }
     if (canMatchSerial) {
-      final actualSerial = _text(info, 'SerialNumber').trim();
-      final actualManufacturer = _text(info, 'Manufacturer').trim();
       if (actualSerial != expectedSerial ||
           actualManufacturer.isEmpty ||
           actualManufacturer.toLowerCase() != expectedManufacturer.toLowerCase()) {
