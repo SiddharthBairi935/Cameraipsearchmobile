@@ -154,6 +154,35 @@ void main() {
       service.dispose();
     });
 
+    test('does not deduplicate identical host IPs across separate interfaces', () {
+      final service = DeviceDiscoveryService();
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'eth0',
+          sourceAddress: '192.168.1.2',
+        ),
+        isTrue,
+      );
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'wlan0',
+          sourceAddress: '192.168.1.3',
+        ),
+        isTrue,
+      );
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'eth0',
+          sourceAddress: '192.168.1.2',
+        ),
+        isFalse,
+      );
+      service.dispose();
+    });
+
     test('clears stale network profile when a verified camera reappears at a new IP', () {
       final service = DeviceDiscoveryService();
       const previous = CameraDevice(
