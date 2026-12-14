@@ -532,12 +532,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
         }
       }
     }
-    if (observation.serialNumber.isNotEmpty && _known(observation.manufacturer)) {
+    if (_known(observation.serialNumber) && _known(observation.manufacturer)) {
       for (final entry in _devices.entries) {
         final known = entry.value;
         final conflict = mac.isNotEmpty && known.macAddress.isNotEmpty &&
             mac != _normalizedMac(known.macAddress);
-        if (!conflict && known.serialNumber.toLowerCase() == observation.serialNumber.toLowerCase() &&
+        if (!conflict && _known(known.serialNumber) && known.serialNumber.toLowerCase() == observation.serialNumber.toLowerCase() &&
             known.manufacturer.toLowerCase() == observation.manufacturer.toLowerCase()) { return entry.key; }
       }
     }
