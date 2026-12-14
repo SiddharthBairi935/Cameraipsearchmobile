@@ -157,7 +157,6 @@ class LocalDataStore {
           networkInterfaceToken: '',
           onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
           deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
-          isCandidate: false,
           reachabilityStatus: 'Not checked',
           reachabilityCheckedAt: '',
         );
@@ -198,7 +197,7 @@ class LocalDataStore {
           networkInterfaceToken: '',
           onvifEndpoint: _safeEndpoint(device.onvifEndpoint),
           deviceServiceUrl: _safeEndpoint(device.deviceServiceUrl),
-          isCandidate: false,
+          isCandidate: device.isCandidate,
         );
       }
       final devices = merged.values.toList(growable: false);
