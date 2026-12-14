@@ -197,6 +197,38 @@ void main() {
       service.dispose();
     });
 
+    test('keeps weak candidates with the same IP separate across interfaces', () {
+      final service = DeviceDiscoveryService();
+      const ethernet = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'eth0',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      );
+      const wifi = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'wlan0',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      );
+
+      service.mergeObservedDeviceForTesting(ethernet);
+      service.mergeObservedDeviceForTesting(wifi);
+      expect(service.devices, hasLength(2));
+      expect(service.devices.map((device) => device.interfaceName).toSet(),
+          {'eth0', 'wlan0'});
+
+      service.updateReachability(wifi, 'Reachable');
+      final byInterface = {
+        for (final device in service.devices) device.interfaceName: device,
+      };
+      expect(byInterface['eth0']!.reachabilityStatus, 'Not checked');
+      expect(byInterface['wlan0']!.reachabilityStatus, 'Reachable');
+      service.dispose();
+    });
+
     test('clears address-bound live metadata after IP change with a fresh interface profile', () {
       final service = DeviceDiscoveryService();
       const previous = CameraDevice(
