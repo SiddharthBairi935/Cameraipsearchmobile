@@ -3,6 +3,7 @@ import 'package:camera_ip_search_mobile/services/credential_vault.dart';
 
 class MemoryCredentialStorage implements CredentialStorage {
   final values = <String, String>{};
+  bool failNextDelete = false;
   @override
   Future<String?> read(String key) async {
     await Future<void>.delayed(Duration.zero);
@@ -16,6 +17,10 @@ class MemoryCredentialStorage implements CredentialStorage {
   @override
   Future<void> delete(String key) async {
     await Future<void>.delayed(Duration.zero);
+    if (failNextDelete) {
+      failNextDelete = false;
+      throw StateError('simulated secure-storage delete failure');
+    }
     values.remove(key);
   }
 }
@@ -53,6 +58,25 @@ void main() {
       expect(accounts.map((a) => a.username), containsAll(['admin', 'operator']));
       await vault.delete(accounts.first);
       expect(await vault.accountsFor(endpoint: 'https://192.0.2.10/device', realm: 'camera', scheme: 'digest'), hasLength(1));
+    });
+
+    test('restores the account index when secure password deletion fails', () async {
+      await vault.save(
+        endpoint: 'http://192.0.2.10/onvif',
+        realm: 'camera',
+        scheme: 'digest',
+        username: 'admin',
+        password: 'secret',
+      );
+      final account = (await vault.listAccounts()).single;
+      storage.failNextDelete = true;
+      await expectLater(vault.delete(account), throwsA(isA<StateError>()));
+      expect(await vault.accountsFor(
+        endpoint: 'http://192.0.2.10/onvif',
+        realm: 'camera',
+        scheme: 'digest',
+      ), hasLength(1));
+      expect(await vault.readPassword(account), 'secret');
     });
 
     test('preserves every account when saves run concurrently', () async {
