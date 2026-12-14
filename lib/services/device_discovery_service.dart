@@ -13,6 +13,9 @@ import 'ssdp_discovery_parser.dart';
 import 'discovery_subnet_planner.dart';
 import 'tcp_port_probe.dart';
 
+@visibleForTesting
+String formatSubnetCandidateCount(Set<String> candidates) => candidates.length.toString();
+
 class DeviceDiscoveryService extends ChangeNotifier {
   DeviceDiscoveryService({OnvifDeviceService? onvifService, this.onOperation})
       : _onvif = onvifService ?? OnvifDeviceService();
@@ -844,7 +847,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
             if (!_disposed) {
               _setStatus(
                 '$phase · $phaseCompleted/${hosts.length} hosts · '
-                '$candidateAddresses.length candidates · elapsed $subnetElapsedLabel',
+                '${formatSubnetCandidateCount(candidateAddresses)} candidates · elapsed $subnetElapsedLabel',
               );
             }
             semaphore.release();
@@ -859,7 +862,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       if (!_cancelSubnet && !_disposed) {
         _subnetPhase = 'Deep scan';
         _setStatus(
-          'Fast discovery complete · $candidateAddresses.length candidates · '
+          'Fast discovery complete · ${formatSubnetCandidateCount(candidateAddresses)} candidates · '
           'starting deep scan · elapsed $subnetElapsedLabel',
         );
         await runPhase(deepSubnetPorts, 'Deep scan');
@@ -873,10 +876,10 @@ class DeviceDiscoveryService extends ChangeNotifier {
     final cancelled = _cancelSubnet;
     _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
-        ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); $candidateAddresses.length candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. $candidateAddresses.length unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
+        ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${formatSubnetCandidateCount(candidateAddresses)} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
+        : 'Subnet scan complete. ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
     _setStatus(_lastSubnetScanSummary!);
-    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; $candidateAddresses.length unverified candidate(s) found in $subnetElapsedLabel.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found in $subnetElapsedLabel.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }
