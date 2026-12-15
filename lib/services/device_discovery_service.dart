@@ -949,6 +949,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
           (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
         ]));
+        final hostKey = _subnetHostKey(interfaceName, address.address);
         tasks.add(() async {
           await semaphore.acquire();
           try {
