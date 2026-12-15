@@ -174,7 +174,6 @@ void main() {
         service.registerSubnetHostForScan(
           '192.168.1.50',
           interfaceName: 'eth0',
-          sourceAddress: '192.168.1.2',
         ),
         isFalse,
       );
