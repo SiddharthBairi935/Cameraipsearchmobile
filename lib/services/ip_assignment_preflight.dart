@@ -31,10 +31,20 @@ class IpAssignmentPreflight {
     Set<String> localReservedAddresses = const {},
     IpAddressProbe? probe,
   }) async {
-    final occupied = {...inventoryAddresses, ...localReservedAddresses}.map((v) => v.trim()).toSet();
+    final occupied = <String>{};
+    var reservedAddressesValid = true;
+    for (final value in {...inventoryAddresses, ...localReservedAddresses}) {
+      final normalized = value.trim();
+      if (normalized.isEmpty) continue;
+      if (!_canonicalIpv4(normalized)) {
+        reservedAddressesValid = false;
+      } else {
+        occupied.add(normalized);
+      }
+    }
     final ids = <String>{};
     final addresses = <String>{};
-    var structurallyValid = plan.isNotEmpty;
+    var structurallyValid = plan.isNotEmpty && reservedAddressesValid;
     for (final target in plan) {
       if (target.deviceId.trim().isEmpty || !ids.add(target.deviceId.trim()) ||
           !_validIpv4(target.proposedAddress) || !addresses.add(target.proposedAddress.trim())) {
@@ -95,12 +105,22 @@ class IpAssignmentPreflight {
     return List.unmodifiable(results);
   }
 
-  bool _validIpv4(String value) {
+  bool _canonicalIpv4(String value) {
     final parts = value.trim().split('.');
     if (parts.length != 4) return false;
     return parts.every((part) {
       final number = int.tryParse(part);
-      return number != null && number >= 0 && number <= 255 && part == number.toString();
+      return number != null && number >= 0 && number <= 255 &&
+          part == number.toString();
     });
+  }
+
+  bool _validIpv4(String value) {
+    if (!_canonicalIpv4(value)) return false;
+    final parts = value.trim().split('.').map(int.parse).toList();
+    final first = parts[0];
+    final second = parts[1];
+    return first != 0 && first != 127 && first < 224 &&
+        !(first == 169 && second == 254);
   }
 }

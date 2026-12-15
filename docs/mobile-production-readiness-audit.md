@@ -24,7 +24,7 @@ Reviewed the Flutter application entry point and dashboard, device discovery and
 - Stored inventory removes session-scoped ONVIF interface tokens and strips URL user-info.
 - ONVIF and RTSP endpoints are host-bound; camera credentials are not accepted inside a pasted RTSP URL.
 - Static-IP conflict detection fails closed: no response is not interpreted as proof an address is free.
-- Discovery includes ONVIF, Oxita UDP and SSDP alongside subnet TCP probing; cancellation and bounded probe concurrency are present.
+- Primary discovery includes ONVIF, Oxita UDP and SSDP plus a fast-only TCP sweep of up to 512 hosts per active IPv4 interface. The explicit selected-subnet scan adds deep ports; cancellation and bounded probe concurrency are present.
 - First-time activation is not falsely inferred from loading a browser page. Post-setup identity rediscovery and ONVIF read-back are separate checks.
 
 ## Remaining production release blockers / limitations

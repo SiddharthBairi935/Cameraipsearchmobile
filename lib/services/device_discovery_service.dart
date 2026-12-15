@@ -290,6 +290,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           interfaceName: target.interfaceName,
           fullSubnet: false,
           preserveSessionHosts: true,
+          includeDeepScan: false,
           onProgress: (completed, total, candidates) {
             targetPhaseChecks = completed;
             targetCandidates = candidates;
@@ -316,7 +317,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       } else {
         _lastSubnetScanSummary =
             'Automatic subnet scan completed on $completedTargets/${targets.length} subnet(s); '
-            '$totalHostsScanned fast/deep host-phase check(s) completed and $totalCandidates unverified candidate(s) found. '
+            '$totalHostsScanned fast host-phase check(s) completed and $totalCandidates unverified candidate(s) found. '
             '${totalCandidates == 0 ? 'No probed TCP service responded; filtered ports do not prove that the subnet is empty. ' : ''}'
             '${unavailable.isEmpty ? '' : 'Some interfaces were skipped: ${unavailable.join('; ')}'}';
       }
@@ -527,11 +528,14 @@ class DeviceDiscoveryService extends ChangeNotifier {
   String _storageKeyFor(CameraDevice device, {String? matchedKey}) {
     if (matchedKey != null) return matchedKey;
     final mac = _normalizedMac(device.macAddress);
+    final ip = device.ipAddress.trim();
+    final interfaceName = device.interfaceName.trim();
+    final ipKey = ip.isNotEmpty && interfaceName.isNotEmpty
+        ? 'interface:$interfaceName|$ip'
+        : ip;
     final baseKey = mac.isNotEmpty
         ? mac
-        : (device.ipAddress.isNotEmpty
-            ? device.ipAddress
-            : device.onvifEndpoint);
+        : (ipKey.isNotEmpty ? ipKey : device.onvifEndpoint);
     if (baseKey.isEmpty || !_devices.containsKey(baseKey)) return baseKey;
 
     // A null match can be intentional when serial/vendor evidence conflicts.
@@ -587,7 +591,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final known = entry.value;
       final knownMac = _normalizedMac(known.macAddress);
       final conflict = mac.isNotEmpty && knownMac.isNotEmpty && mac != knownMac;
-      if (!conflict &&
+      final knownInterface = known.interfaceName.trim();
+      final observedInterface = observation.interfaceName.trim();
+      final sameInterface = knownInterface == observedInterface;
+      if (sameInterface &&
+          !conflict &&
           !DeviceIdentityMatcher.hasConflictingSerialIdentity(known, observation) &&
           !(DeviceIdentityMatcher.hasStrongIdentity(known) &&
               DeviceIdentityMatcher.hasStrongIdentity(observation)) &&
@@ -625,7 +633,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final capsRefreshed = incoming.discoverySources.contains('ONVIF GetCapabilities');
       final addressChanged = verified && incoming.ipAddress.isNotEmpty &&
           incoming.ipAddress != existing.ipAddress;
-      final clearOldNetwork = addressChanged && !networkRefreshed;
+      final clearOldNetwork = addressChanged;
       _devices[key] = existing.copyWith(
         id: key,
         userLabel: existing.userLabel.isNotEmpty ? existing.userLabel : incoming.userLabel,
@@ -654,7 +662,11 @@ class DeviceDiscoveryService extends ChangeNotifier {
                     ? incoming.interfaceName
                     : existing.interfaceName,
         onvifEndpoint: verified && incoming.onvifEndpoint.isNotEmpty ? incoming.onvifEndpoint : existing.onvifEndpoint,
-        deviceServiceUrl: verified && incoming.deviceServiceUrl.isNotEmpty ? incoming.deviceServiceUrl : existing.deviceServiceUrl,
+        deviceServiceUrl: addressChanged
+            ? incoming.deviceServiceUrl
+            : (verified && incoming.deviceServiceUrl.isNotEmpty
+                ? incoming.deviceServiceUrl
+                : existing.deviceServiceUrl),
         networkSummary: networkRefreshed
             ? incoming.networkSummary
             : clearOldNetwork
@@ -696,11 +708,25 @@ class DeviceDiscoveryService extends ChangeNotifier {
                 ? false
                 : existing.ipv4ConfigurationKnown,
         isCandidate: verified ? false : existing.isCandidate,
-        openPorts: {...existing.openPorts, ...incoming.openPorts}.toList()..sort(),
+        openPorts: (addressChanged
+            ? incoming.openPorts.toList()
+            : {...existing.openPorts, ...incoming.openPorts}.toList())..sort(),
         lastSeen: incoming.lastSeen ?? DateTime.now(),
-        reachabilityStatus: incoming.reachabilityCheckedAt.isNotEmpty ? incoming.reachabilityStatus : existing.reachabilityStatus,
-        reachabilityCheckedAt: incoming.reachabilityCheckedAt.isNotEmpty ? incoming.reachabilityCheckedAt : existing.reachabilityCheckedAt,
-        lastSuccessfulResponseAt: incoming.lastSuccessfulResponseAt.isNotEmpty ? incoming.lastSuccessfulResponseAt : existing.lastSuccessfulResponseAt,
+        reachabilityStatus: addressChanged
+            ? incoming.reachabilityStatus
+            : (incoming.reachabilityCheckedAt.isNotEmpty
+                ? incoming.reachabilityStatus
+                : existing.reachabilityStatus),
+        reachabilityCheckedAt: addressChanged
+            ? incoming.reachabilityCheckedAt
+            : (incoming.reachabilityCheckedAt.isNotEmpty
+                ? incoming.reachabilityCheckedAt
+                : existing.reachabilityCheckedAt),
+        lastSuccessfulResponseAt: addressChanged
+            ? incoming.lastSuccessfulResponseAt
+            : (incoming.lastSuccessfulResponseAt.isNotEmpty
+                ? incoming.lastSuccessfulResponseAt
+                : existing.lastSuccessfulResponseAt),
       );
     }
     notifyListeners();
@@ -807,15 +833,22 @@ class DeviceDiscoveryService extends ChangeNotifier {
     ));
   }
 
+  String _subnetHostKey(String interfaceName, String address) =>
+      '${interfaceName.trim()}|${InternetAddress(address).address}';
+
   @visibleForTesting
-  bool registerSubnetHostForScan(String address) =>
-      _scannedSubnetHosts.add(InternetAddress(address).address);
+  bool registerSubnetHostForScan(
+    String address, {
+    String interfaceName = '',
+  }) =>
+      _scannedSubnetHosts.add(_subnetHostKey(interfaceName, address));
 
   Future<void> scanSubnet(InternetAddress localAddress, InternetAddress mask, {
     String interfaceName = '',
     bool fullSubnet = false,
     bool preserveSessionHosts = false,
     int maxHosts = 512,
+    bool includeDeepScan = true,
     void Function(int completed, int total, int candidates)? onProgress,
   }) async {
     if (_disposed || _isSubnetScanning) return;
@@ -888,7 +921,8 @@ class DeviceDiscoveryService extends ChangeNotifier {
       final address = InternetAddress.fromRawAddress(Uint8List.fromList([
         (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
       ]));
-      if (!_scannedSubnetHosts.add(address.address)) {
+      final hostKey = _subnetHostKey(interfaceName, address.address);
+      if (!_scannedSubnetHosts.add(hostKey)) {
         duplicateHostsSkipped++;
         continue;
       }
@@ -910,11 +944,12 @@ class DeviceDiscoveryService extends ChangeNotifier {
       _setStatus('$phase · 0/${hosts.length} hosts · 0 candidates · elapsed $subnetElapsedLabel');
       var phaseCompleted = 0;
       final tasks = <Future<void>>[];
-      final semaphore = _AsyncSemaphore(16);
+      final semaphore = _AsyncSemaphore(includeDeepScan ? 16 : 32);
       for (final host in hosts) {
         final address = InternetAddress.fromRawAddress(Uint8List.fromList([
           (host >> 24) & 255, (host >> 16) & 255, (host >> 8) & 255, host & 255,
         ]));
+        final hostKey = _subnetHostKey(interfaceName, address.address);
         tasks.add(() async {
           await semaphore.acquire();
           try {
@@ -927,7 +962,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
                     timeout: const Duration(milliseconds: 350),
                   );
             if (!_cancelSubnet && !_disposed && openPorts.isNotEmpty) {
-              candidateAddresses.add(address.address);
+              candidateAddresses.add(hostKey);
               _merge(CameraDevice(
                 id: address.address,
                 ipAddress: address.address,
@@ -944,7 +979,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
           } finally {
             phaseCompleted++;
             completed++;
-            onProgress?.call(completed, hosts.length * 2, candidateAddresses.length);
+            onProgress?.call(completed, hosts.length * (includeDeepScan ? 2 : 1), candidateAddresses.length);
             if (!_disposed) {
               _setStatus(
                 '$phase · $phaseCompleted/${hosts.length} hosts · '
@@ -960,7 +995,7 @@ class DeviceDiscoveryService extends ChangeNotifier {
 
     try {
       await runPhase(fastSubnetPorts, 'Fast discovery');
-      if (!_cancelSubnet && !_disposed) {
+      if (includeDeepScan && !_cancelSubnet && !_disposed) {
         _subnetPhase = 'Deep scan';
         _setStatus(
           'Fast discovery complete · ${formatSubnetCandidateCount(candidateAddresses)} candidates · '
@@ -978,9 +1013,9 @@ class DeviceDiscoveryService extends ChangeNotifier {
     _subnetPhase = cancelled ? 'Cancelled' : 'Complete';
     _lastSubnetScanSummary = cancelled
         ? 'Subnet scan cancelled during $_subnetPhase after $completed phase check(s); ${formatSubnetCandidateCount(candidateAddresses)} candidate(s) found; $duplicateHostsSkipped overlapping host(s) were not rescanned.'
-        : 'Subnet scan complete. ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found; $completed phase check(s) completed across fast and deep phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
+        : 'Subnet scan complete. ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found; $completed phase check(s) completed across ${includeDeepScan ? 'fast and deep' : 'fast'} phases; $duplicateHostsSkipped overlapping host(s) were skipped in $subnetElapsedLabel.';
     _setStatus(_lastSubnetScanSummary!);
-    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed fast/deep host checks completed; ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found in $subnetElapsedLabel.');
+    onOperation?.call('Subnet scan', interfaceName.isNotEmpty ? interfaceName : _selectedInterfaceName, cancelled ? 'Cancelled' : 'Completed', '$completed ${includeDeepScan ? 'fast/deep' : 'fast'} host checks completed; ${formatSubnetCandidateCount(candidateAddresses)} unverified candidate(s) found in $subnetElapsedLabel.');
   }
 
   void cancelSubnetScan() { _cancelSubnet = true; _setStatus('Cancelling subnet scan…'); }

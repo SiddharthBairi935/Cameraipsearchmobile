@@ -154,6 +154,32 @@ void main() {
       service.dispose();
     });
 
+    test('does not deduplicate identical host IPs across separate interfaces', () {
+      final service = DeviceDiscoveryService();
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'eth0',
+        ),
+        isTrue,
+      );
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'wlan0',
+        ),
+        isTrue,
+      );
+      expect(
+        service.registerSubnetHostForScan(
+          '192.168.1.50',
+          interfaceName: 'eth0',
+        ),
+        isFalse,
+      );
+      service.dispose();
+    });
+
     test('clears stale network profile when a verified camera reappears at a new IP', () {
       final service = DeviceDiscoveryService();
       const previous = CameraDevice(
@@ -194,6 +220,91 @@ void main() {
       expect(current.ipv4ConfigurationKnown, isFalse);
       expect(current.ipv4Address, isEmpty);
       expect(current.ipv4DnsServer, isEmpty);
+      service.dispose();
+    });
+
+    test('keeps weak candidates with the same IP separate across interfaces', () {
+      final service = DeviceDiscoveryService();
+      const ethernet = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'eth0',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      );
+      const wifi = CameraDevice(
+        id: '192.168.1.50',
+        ipAddress: '192.168.1.50',
+        interfaceName: 'wlan0',
+        isCandidate: true,
+        discoverySources: ['Local subnet TCP scan'],
+      );
+
+      service.mergeObservedDeviceForTesting(ethernet);
+      service.mergeObservedDeviceForTesting(wifi);
+      expect(service.devices, hasLength(2));
+      expect(service.devices.map((device) => device.interfaceName).toSet(),
+          {'eth0', 'wlan0'});
+
+      service.updateReachability(wifi, 'Reachable');
+      final byInterface = {
+        for (final device in service.devices) device.interfaceName: device,
+      };
+      expect(byInterface['eth0']!.reachabilityStatus, 'Not checked');
+      expect(byInterface['wlan0']!.reachabilityStatus, 'Reachable');
+      service.dispose();
+    });
+
+    test('clears address-bound live metadata after IP change with a fresh interface profile', () {
+      final service = DeviceDiscoveryService();
+      const previous = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.20',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        deviceServiceUrl: 'http://192.168.1.20/onvif/device_service',
+        networkInterfaceToken: 'if0',
+        networkSummary: 'old network profile',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.20',
+        openPorts: [80, 554],
+        reachabilityStatus: 'Reachable',
+        reachabilityCheckedAt: '2026-12-14T07:00:00Z',
+        lastSuccessfulResponseAt: '2026-12-14T07:00:00Z',
+        discoverySources: ['ONVIF GetNetworkInterfaces'],
+      );
+      const moved = CameraDevice(
+        id: 'camera-a',
+        ipAddress: '192.168.1.30',
+        macAddress: '00:11:22:33:44:55',
+        manufacturer: 'Acme',
+        serialNumber: 'SERIAL-A',
+        networkInterfaceToken: 'if1',
+        networkSummary: 'new network profile',
+        ipv4ConfigurationKnown: true,
+        ipv4Address: '192.168.1.30',
+        discoverySources: [
+          'ONVIF WS-Discovery',
+          'ONVIF GetNetworkInterfaces',
+        ],
+        reachabilityStatus: 'Not checked',
+      );
+
+      service.mergeObservedDeviceForTesting(previous);
+      service.mergeObservedDeviceForTesting(moved);
+
+      final current = service.devices.single;
+      expect(current.ipAddress, '192.168.1.30');
+      expect(current.deviceServiceUrl, isEmpty);
+      expect(current.networkSummary, 'new network profile');
+      expect(current.ipv4Address, '192.168.1.30');
+      expect(current.ipv4ConfigurationKnown, isTrue);
+      expect(current.networkInterfaceToken, 'if1');
+      expect(current.openPorts, isEmpty);
+      expect(current.reachabilityStatus, 'Not checked');
+      expect(current.reachabilityCheckedAt, isEmpty);
+      expect(current.lastSuccessfulResponseAt, isEmpty);
       service.dispose();
     });
 

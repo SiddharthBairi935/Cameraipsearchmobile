@@ -14,7 +14,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 |---|---|---|
 | ONVIF WS-Discovery | Implemented; hardware validation pending | UDP multicast requires platform permission/entitlement |
 | Project Contract B UDP 9988 | Implemented; hardware validation pending | Sequence and schema validation |
-| Active IPv4 interface selection | Implemented | Interface dropdown filters discovery |
+| Active IPv4 interface selection | Implemented | Main Discover scans all eligible active interfaces; selector scopes explicit subnet scans and interface-bound operations |
 | ONVIF XAddr safety | Implemented | Same host, HTTP(S), no credentials/query/fragment |
 | Project response source binding | Implemented | Source IP authoritative; 0.0.0.0 unconfigured fallback |
 | Stable device identity | Implemented | MAC, endpoint, serial+manufacturer, guarded IP |
@@ -33,7 +33,7 @@ Status distinguishes a mobile code path from verified physical-device behavior.
 | Manual device entry / labels | Implemented | IPv4 manual entry and user label |
 | Search and filters | Implemented | IP/MAC/model/serial/label, manufacturer and status |
 | CSV export | Implemented | Exports the complete saved inventory with extended device and network columns |
-| Bounded TCP candidate scan | Implemented | Up to 256 hosts, common ports, candidates remain unverified |
+| Bounded TCP candidate scan | Implemented | Automatic fast-only sweep up to 512 hosts per interface; explicit selected-subnet scan adds deep ports; candidates remain unverified |
 | Scan progress / cancellation | Implemented | Cancellation waits for current bounded socket attempt |
 | Multi-device reachability | Implemented | Selected devices first; otherwise current filtered inventory |
 | Reachability timestamps | Implemented | Checked-at and last-success fields |

@@ -7,7 +7,7 @@
 The Flutter app now includes the desktop device-manager workflows adapted to a phone layout:
 
 - ONVIF WS-Discovery, Oxita UDP Contract B and SSDP/UPnP discovery.
-- Selectable IPv4 interfaces, subnet TCP scanning, device reachability, search, filters and evidence-based classification.
+- Automatic fast-only subnet TCP sweep across active IPv4 interfaces (up to 512 hosts each), plus explicit selected-subnet deep scans, device reachability, search, filters and evidence-based classification.
 - Session-only live device list plus a separate app-private JSON saved inventory and bounded operation history (up to 250 records), CSV export and diagnostics. The app does not claim encrypted-database storage or backup/restore.
 - Device information, capabilities, services and network-interface reads.
 - Static IPv4, DHCP, DNS, reboot and the sequential bulk static-IP planner.
