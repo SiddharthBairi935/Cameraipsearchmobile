@@ -122,6 +122,12 @@ class LocalDataStore {
     final incomingMac = _normalizedMac(incoming.macAddress);
     final existingSerial = _serialIdentity(existing);
     final incomingSerial = _serialIdentity(incoming);
+    final existingSerialValue = existing.serialNumber.trim().toLowerCase();
+    final incomingSerialValue = incoming.serialNumber.trim().toLowerCase();
+    if (_knownValue(existingSerialValue) && _knownValue(incomingSerialValue) &&
+        existingSerialValue != incomingSerialValue) {
+      return false;
+    }
     if (existingMac.isNotEmpty && incomingMac.isNotEmpty) {
       return existingMac == incomingMac &&
           !DeviceIdentityMatcher.hasConflictingSerialIdentity(existing, incoming);
@@ -308,10 +314,21 @@ class LocalDataStore {
   ) {
     final snapshot = List<CameraDevice>.of(observed);
     return _serialize(() async {
-      final merged = <String, CameraDevice>{
-        for (final device in await _loadInventoryFromDisk())
-          _identity(device): device,
-      };
+      final merged = <String, CameraDevice>{};
+      void insertWithoutOverwriting(CameraDevice device) {
+        final baseKey = _identity(device);
+        var key = baseKey;
+        var suffix = 2;
+        while (merged.containsKey(key)) {
+          key = '$baseKey#$suffix';
+          suffix++;
+        }
+        merged[key] = device;
+      }
+
+      for (final device in await _loadInventoryFromDisk()) {
+        insertWithoutOverwriting(device);
+      }
       for (final device in snapshot) {
         if (device.ipAddress.trim().isEmpty) continue;
         String? matchedKey;
@@ -323,7 +340,7 @@ class LocalDataStore {
         }
         final previous = matchedKey == null ? null : merged.remove(matchedKey);
         final mergedDevice = _mergeSavedDevice(previous, device);
-        merged[_identity(mergedDevice)] = mergedDevice;
+        insertWithoutOverwriting(mergedDevice);
       }
       final devices = merged.values.toList(growable: false);
       await _write('inventory.json', {
